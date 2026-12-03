@@ -1,0 +1,115 @@
+// The Mac / Windows app: the local server plus a window on it. With --cli it does
+// one job for the command line without a window and quits.
+
+import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { serve } from '../server/http'
+import type { ExportOptions } from '../server/finish'
+import { writeFile } from 'node:fs/promises'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const job = process.argv.find((a) => a.startsWith('--cli='))?.slice(6)
+const PORT = 4747
+
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+app.commandLine.appendSwitch('force-color-profile', 'srgb')
+
+let port = 0
+let win: BrowserWindow | null = null
+
+const web = { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false }
+
+/** run a function of the render page in a hidden window */
+async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
+  const w = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: web })
+  w.webContents.on('console-message', (e) => log?.(e.message))
+  try {
+    await w.loadURL(`http://127.0.0.1:${port}/?render=1`)
+    return (await w.webContents.executeJavaScript(`window.mycut.${call}`)) as T
+  } finally {
+    w.destroy()
+  }
+}
+
+async function start(wanted: number) {
+  const s = await serve({
+    port: wanted,
+    ui: path.join(here, 'ui'),
+    pickFiles: async () => (await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: [{ name: '影片、图片、声音', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'gif', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'aiff', 'png', 'jpg', 'jpeg', 'webp', 'heic'] }] })).filePaths,
+    pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
+    render: (folder: string, o: ExportOptions) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)})`),
+  })
+  port = s.port
+}
+
+function open() {
+  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 }, title: 'MY CUT', webPreferences: web })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:/.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(`http://127.0.0.1:${port}/`)) e.preventDefault()
+  })
+  win.on('closed', () => (win = null))
+  void win.loadURL(`http://127.0.0.1:${port}/`)
+}
+
+function menu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      // undo, copy and delete belong to the editor itself, so only text fields get the system ones
+      { label: '编辑', submenu: [{ role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }] },
+      { label: '显示', submenu: [{ role: 'reload', label: '重新载入' }, { role: 'toggleDevTools', label: '开发者工具' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全屏' }] },
+      { role: 'windowMenu', label: '窗口' },
+    ]),
+  )
+}
+
+async function cli(j: { do: 'export' | 'stills'; folder: string; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+  let reply: unknown
+  try {
+    await start(0)
+    if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
+    else {
+      const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)})`)
+      const files = pics.map((_, i) => `${j.out}${j.times![i].toFixed(2)}.png`)
+      await Promise.all(pics.map((p, i) => writeFile(files[i], Buffer.from(p.split(',')[1], 'base64'))))
+      reply = { ok: true, files }
+    }
+  } catch (e) {
+    reply = { ok: false, error: (e as Error).message.replace(/^Error: /, '') }
+  }
+  await writeFile(j.result, JSON.stringify(reply))
+  app.exit(0)
+}
+
+if (job) {
+  app.dock?.hide()
+  app.on('window-all-closed', () => {}) // stay until the answer is written
+  // its own profile: the window may be open at the same time
+  app.setPath('userData', path.join(app.getPath('temp'), `mycut-cli-${process.pid}`))
+  void app.whenReady().then(() => cli(JSON.parse(Buffer.from(job, 'base64url').toString())))
+} else if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (win?.isMinimized()) win.restore()
+    win ? win.focus() : open()
+  })
+  app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+  app.on('activate', () => !win && port && open())
+  void app
+    .whenReady()
+    .then(() => start(PORT).catch(() => start(0)))
+    .then(() => {
+      menu()
+      open()
+    })
+    .catch((e: Error) => {
+      dialog.showErrorBox('MY CUT 打不开', e.message)
+      app.quit()
+    })
+}

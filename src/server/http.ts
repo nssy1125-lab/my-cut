@@ -1,0 +1,302 @@
+// The app's own little web server. Only this computer can reach it, only pages it
+// served itself can use it, and it only hands out files that belong to a project,
+// a library folder or the font folders.
+
+import { createReadStream, createWriteStream, existsSync, watch, type FSWatcher } from 'node:fs'
+import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import http, { type IncomingMessage, type ServerResponse } from 'node:http'
+import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { execFile } from 'node:child_process'
+import { check, type Project } from '../shared/model'
+import { finish, type ExportOptions } from './finish'
+import { fonts } from './fonts'
+import { assetFor, ensure, setWords, stretch, tool, transcribe, type Derived } from './media'
+import { config, create, FILE, inside, list, projectDir, read, Refused, saveConfig, write } from './store'
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.ttf': 'font/ttf', '.otf': 'font/otf',
+}
+const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|gif|mp3|wav|m4a|aac|flac|ogg|aiff?|png|jpe?g|webp|heic)$/i
+
+async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache = 'no-cache') {
+  const s = await stat(file).catch(() => null)
+  if (!s?.isFile()) throw new Refused('没有这个文件', 404)
+  const tag = `"${s.size}-${Math.round(s.mtimeMs)}"`
+  const head: Record<string, string | number> = { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'accept-ranges': 'bytes', etag: tag, 'cache-control': cache, 'x-content-type-options': 'nosniff' }
+  if (req.headers['if-none-match'] === tag) return void res.writeHead(304, head).end()
+  const m = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
+  let a = 0
+  let b = s.size - 1
+  if (m && (m[1] || m[2])) {
+    a = m[1] ? +m[1] : Math.max(0, s.size - +m[2])
+    b = m[1] && m[2] ? Math.min(+m[2], b) : b
+    if (a > b) return void res.writeHead(416, { 'content-range': `bytes */${s.size}` }).end()
+    head['content-range'] = `bytes ${a}-${b}/${s.size}`
+  }
+  head['content-length'] = s.size ? b - a + 1 : 0
+  res.writeHead(m ? 206 : 200, head)
+  if (req.method === 'HEAD' || !s.size) return void res.end()
+  await pipeline(createReadStream(file, { start: a, end: b }), res).catch(() => {}) // the reader went away
+}
+
+async function body<T>(req: IncomingMessage, max = 64 << 20): Promise<T> {
+  const parts: Buffer[] = []
+  let n = 0
+  for await (const c of req) {
+    n += (c as Buffer).length
+    if (n > max) throw new Refused('内容太大', 413)
+    parts.push(c as Buffer)
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString() || '{}') as T
+  } catch {
+    throw new Refused('内容不是 JSON')
+  }
+}
+
+export interface ServerOptions {
+  port?: number
+  /** the built pages */
+  ui: string
+  /** in the app: native dialogs */
+  pickFiles?: () => Promise<string[]>
+  pickFolder?: () => Promise<string | null>
+  /** render a project without a window */
+  render?: (folder: string, o: ExportOptions) => Promise<unknown>
+}
+
+export async function serve(o: ServerOptions): Promise<{ port: number; close: () => void }> {
+  const listeners = new Map<string, Set<ServerResponse>>()
+  const watchers = new Map<string, FSWatcher>()
+  const emit = (dir: string, event: string, data: unknown) => {
+    for (const r of listeners.get(dir) ?? []) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  }
+  const derive = (dir: string, p: Project) => ensure(dir, p, (id, d) => emit(dir, 'derived', { id, d }))
+  const exportsDir = (dir: string) => path.join(dir, '.cut', 'export')
+  const part = (dir: string, job: string, what: string) => {
+    if (!/^[a-z0-9]{6,40}$/.test(job) || !['video.mp4', 'mix.wav', 'nobgm.wav'].includes(what)) throw new Refused('导出编号不对')
+    return path.join(exportsDir(dir), `${job}-${what}`)
+  }
+
+  let port = 0
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((e: Error) => {
+      if (res.headersSent) return void res.end()
+      const status = e instanceof Refused ? e.status : 500
+      if (status === 500) console.error(e)
+      res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ error: e.message }))
+    })
+  })
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    // another website cannot reach in by pointing its own name at this address
+    const host = req.headers.host ?? ''
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw new Refused('只能从本机打开', 403)
+    const origin = req.headers.origin
+    if (origin && origin !== `http://${host}`) throw new Refused('只能从 MY CUT 自己的页面使用', 403)
+    const u = new URL(req.url ?? '/', `http://${host}`)
+    const at = u.pathname
+    const get = req.method === 'GET' || req.method === 'HEAD'
+    if (!get && req.headers['x-mycut'] !== '1') throw new Refused('缺少 x-mycut', 403)
+    const json = (data: unknown, status = 200) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(data))
+    const dir = () => projectDir(u.searchParams.get('p') ?? '')
+
+    if (!at.startsWith('/api/')) {
+      if (!get) throw new Refused('不支持', 405)
+      const f = path.join(o.ui, path.normalize(decodeURIComponent(at)))
+      const file = inside(o.ui, f) && existsSync(f) && (await stat(f)).isFile() ? f : path.join(o.ui, 'index.html')
+      return sendFile(req, res, file, file.includes(`${path.sep}assets${path.sep}`) ? 'max-age=31536000, immutable' : 'no-cache')
+    }
+
+    const route = `${get ? 'GET' : req.method} ${at.slice(5)}`
+    switch (route) {
+      case 'GET home':
+        return json({ app: 'my-cut', config: config(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: !!tool('uvx') && process.arch === 'arm64' && process.platform === 'darwin' } })
+      case 'POST config':
+        return json(await saveConfig(await body(req)))
+      case 'POST pick-folder':
+        return json({ path: (await o.pickFolder?.()) ?? null })
+      case 'POST pick-files':
+        return json({ paths: (await o.pickFiles?.()) ?? [] })
+      case 'POST projects': {
+        const b = await body<{ name: string; width?: number; height?: number; fps?: number }>(req)
+        return json({ folder: path.relative(config().root, await create(b.name ?? '', b)) }, 201)
+      }
+      case 'GET project': {
+        const d = dir()
+        const { project, etag } = await read(d)
+        return json({ project, etag, derived: await derive(d, project), problems: check(project), dir: d })
+      }
+      case 'PUT project': {
+        const d = dir()
+        const etag = await write(d, await body<Project>(req), u.searchParams.get('etag'))
+        emit(d, 'saved', { etag, by: req.headers['x-client'] ?? '' })
+        return json({ etag })
+      }
+      case 'GET events': {
+        const d = dir()
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
+        res.write(':\n\n')
+        const set = listeners.get(d) ?? new Set()
+        listeners.set(d, set.add(res))
+        // changes made outside the window (Claude, a text editor)
+        if (!watchers.has(d) && existsSync(d)) {
+          let timer: NodeJS.Timeout | undefined
+          watchers.set(
+            d,
+            watch(d, (_e, f) => {
+              if (f !== FILE) return
+              clearTimeout(timer)
+              timer = setTimeout(() => void read(d).then((r) => emit(d, 'file', { etag: r.etag })).catch((e: Error) => emit(d, 'bad', { message: e.message })), 120)
+            }),
+          )
+        }
+        const beat = setInterval(() => res.write(':\n\n'), 25_000)
+        req.on('close', () => {
+          clearInterval(beat)
+          set.delete(res)
+          if (!set.size) {
+            watchers.get(d)?.close()
+            watchers.delete(d)
+          }
+        })
+        return
+      }
+      case 'GET file': {
+        const d = dir()
+        const f = path.resolve(d, u.searchParams.get('f') ?? '')
+        if (!['.cut', 'media', 'out'].some((s) => inside(path.join(d, s), f))) throw new Refused('不能看这个文件', 403)
+        return sendFile(req, res, f, 'no-cache')
+      }
+      case 'POST import': {
+        const d = dir()
+        const { paths } = await body<{ paths: string[] }>(req)
+        if (!Array.isArray(paths) || !paths.length) throw new Refused('没有选文件')
+        const added = []
+        const errors: string[] = []
+        for (const f of paths)
+          try {
+            added.push(await assetFor(d, path.resolve(f)))
+          } catch (e) {
+            errors.push((e as Error).message)
+          }
+        if (!added.length) throw new Refused(errors.join('；'))
+        return json({ assets: added, errors, derived: await derive(d, { ...(await read(d)).project, assets: Object.fromEntries(added.map((a) => [a.id, a])) }) })
+      }
+      case 'PUT upload': {
+        // in a browser there is no path, so the file itself is sent and kept in the project
+        const d = dir()
+        const name = path.basename(u.searchParams.get('name') ?? '').replace(/^\.+/, '')
+        if (!MEDIA.test(name)) throw new Refused('只能放影片、图片和声音')
+        const media = path.join(d, 'media')
+        await mkdir(media, { recursive: true })
+        let f = path.join(media, name)
+        for (let i = 2; existsSync(f); i++) f = path.join(media, `${path.parse(name).name}-${i}${path.extname(name)}`)
+        await pipeline(req, createWriteStream(f)).catch(async (e) => {
+          await unlink(f).catch(() => {})
+          throw e
+        })
+        return json({ path: f }, 201)
+      }
+      case 'POST transcribe': {
+        const d = dir()
+        const b = await body<{ asset: string; language?: string }>(req)
+        const { project } = await read(d)
+        const a = project.assets[b.asset]
+        if (!a) throw new Refused('没有这个素材', 404)
+        const words = await transcribe(d, a, (x: Derived) => emit(d, 'derived', { id: a.id, d: x }), /^[a-z]{2}$/.test(b.language ?? '') ? b.language : 'zh')
+        return json({ words })
+      }
+      case 'PUT words': {
+        const d = dir()
+        const id = u.searchParams.get('asset') ?? ''
+        if (!/^\w+$/.test(id)) throw new Refused('没有这个素材', 404)
+        const x = await setWords(d, id, await body(req))
+        emit(d, 'derived', { id, d: x })
+        return json({ ok: true })
+      }
+      case 'GET library': {
+        const l = config().libraries.find((x) => x.id === u.searchParams.get('id'))
+        if (!l) throw new Refused('没有这个资料夹', 404)
+        const out: { file: string; name: string }[] = []
+        const walk = async (d: string, depth: number) => {
+          for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) {
+            if (e.name.startsWith('.') || out.length > 2000) continue
+            const f = path.join(d, e.name)
+            if (e.isDirectory()) depth < 3 && (await walk(f, depth + 1))
+            else if (MEDIA.test(e.name)) out.push({ file: f, name: path.relative(l.path, f) })
+          }
+        }
+        await walk(l.path, 0)
+        return json({ files: out.sort((a, b) => a.name.localeCompare(b.name, 'zh')) })
+      }
+      case 'GET library-file': {
+        const f = path.resolve(u.searchParams.get('f') ?? '')
+        if (!config().libraries.some((l) => inside(path.resolve(l.path), f)) || !MEDIA.test(f)) throw new Refused('不能看这个文件', 403)
+        return sendFile(req, res, f)
+      }
+      case 'GET fonts':
+        return json({ fonts: (await fonts()).map((f, i) => ({ family: f.family, weight: f.weight, italic: f.italic, i })) })
+      case 'GET font': {
+        const f = (await fonts())[Number(u.searchParams.get('i'))]
+        if (!f) throw new Refused('没有这个字体', 404)
+        return sendFile(req, res, f.file, 'max-age=86400')
+      }
+      case 'PUT export': {
+        const d = dir()
+        await mkdir(exportsDir(d), { recursive: true })
+        await pipeline(req, createWriteStream(part(d, u.searchParams.get('job') ?? '', u.searchParams.get('what') ?? '')))
+        return json({ ok: true })
+      }
+      case 'POST export': {
+        const d = dir()
+        const b = await body<{ job: string; options: ExportOptions; project: Project }>(req)
+        const f = (w: string) => part(d, b.job, w)
+        try {
+          const r = await finish(d, b.project, b.options ?? {}, { video: f('video.mp4'), mix: f('mix.wav'), nobgm: existsSync(f('nobgm.wav')) ? f('nobgm.wav') : undefined }, (step, x) => emit(d, 'export', { job: b.job, step, f: x }))
+          return json(r)
+        } finally {
+          for (const w of ['video.mp4', 'mix.wav', 'nobgm.wav']) await unlink(f(w)).catch(() => {})
+        }
+      }
+      case 'POST render': {
+        // asked by the command line: film it without a window
+        if (!o.render) throw new Refused('这里不能在后台导出，请打开 MY CUT App', 501)
+        const d = dir()
+        return json(await o.render(path.relative(config().root, d), await body(req)))
+      }
+      case 'POST reveal': {
+        const f = path.resolve((await body<{ path: string }>(req)).path ?? '')
+        if (!inside(path.resolve(config().root), f) || !existsSync(f)) throw new Refused('没有这个文件', 404)
+        if (process.platform === 'darwin') execFile('/usr/bin/open', ['-R', f])
+        else if (process.platform === 'win32') execFile('explorer', [`/select,${f}`])
+        return json({ ok: true })
+      }
+      case 'GET stretch': {
+        const d = dir()
+        const id = u.searchParams.get('asset') ?? ''
+        const speed = Number(u.searchParams.get('speed'))
+        if (!/^\w+$/.test(id) || !(speed >= 0.25 && speed <= 8)) throw new Refused('速度不对')
+        return sendFile(req, res, await stretch(d, id, speed))
+      }
+    }
+    throw new Refused('没有这个功能', 404)
+  }
+
+  server.requestTimeout = 0
+  const want = o.port ?? 4747
+  port = await new Promise<number>((ok, no) => {
+    server.once('error', no)
+    server.listen(want, '127.0.0.1', () => ok((server.address() as { port: number }).port))
+  })
+  return {
+    port,
+    close: () => {
+      for (const w of watchers.values()) w.close()
+      server.closeAllConnections()
+      server.close()
+    },
+  }
+}

@@ -1,0 +1,329 @@
+// mycut: everything the window does, for Claude and for scripts. Edits go through
+// the same functions and the same save check as the window, and a window that has
+// the project open shows the change at once.
+
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import * as model from './shared/model'
+import { assetFor, ensure, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
+import { config, create, list, projectDir, read, Refused, saveConfig, update, write } from './server/store'
+import type { Asset, Project, Word } from './shared/model'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完整路径）
+
+看
+  mycut list                               所有项目
+  mycut show <项目>                        轨道和每一段（编号、时间、内容）
+  mycut words <项目> [--asset a1]          成片逐字稿（带时间轴秒数）；--asset 看素材原本的逐字稿
+  mycut check <项目>                       检查 cut.json 有没有错
+  mycut snapshot <项目> 1.5 3 8.2 [--out 文件夹]   把那几秒的画面存成 PNG
+
+改（每次都先检查，有错就不存；打开着的窗口会立刻更新）
+  mycut new <名字> [--size 1080x1920] [--fps 30]
+  mycut import <项目> <文件…> [--speech] [--id a1]   加素材并处理好；--speech = 里面有人讲话
+  mycut transcribe <项目> <素材> [--lang zh]         本机听写，带每个字的时间
+  mycut set-words <项目> <素材> <words.json>         换成校对过的逐字稿
+  mycut cut <项目> <开始秒> <结束秒> [更多成对的秒数]  剪掉，后面自动接上
+  mycut pauses <项目> [--over 0.35] [--keep 0.12]    去掉停顿
+  mycut captions <项目> [--max 9]                    用逐字稿重出整条字幕（取代字幕轨）
+  mycut run <项目> <script.mjs>                      用程序改：export default (p, m, ctx) => 新项目
+                                                     m = 编辑函数（insert、move、trim、patchClip…），ctx.words、ctx.asset(名字)
+  mycut write <项目> <cut.json> --base <etag>        整份换掉（etag 看 show 第一行）
+
+出片
+  mycut export <项目> [--name 名字] [--nobgm] [--share] [--srt]   → <项目>/out/<名字>_v1.mp4、_v2 …
+
+设定
+  mycut config [--root 文件夹] [--library 名字=文件夹=music|sfx|video]… [--fonts 文件夹]…
+`
+
+const args = process.argv.slice(2)
+const flags = new Map<string, string[]>()
+const rest: string[] = []
+const BOOL = new Set(['speech', 'nobgm', 'share', 'srt', 'json', 'help'])
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]
+  if (!a.startsWith('--')) {
+    rest.push(a)
+    continue
+  }
+  const [k, v] = a.slice(2).split(/=(.*)/s)
+  const val = BOOL.has(k) ? 'true' : (v ?? args[++i] ?? '')
+  flags.set(k, [...(flags.get(k) ?? []), val])
+}
+const flag = (k: string) => flags.get(k)?.at(-1)
+const say = (s: string) => void process.stdout.write(s + '\n')
+const note = (s: string) => void process.stderr.write(s + '\n')
+const num = (s: string | undefined, d: number) => (s === undefined ? d : Number.isFinite(+s) ? +s : fail(`不是数字：${s}`))
+function fail(m: string): never {
+  throw new Refused(m)
+}
+const sec = (t: number) => t.toFixed(2).padStart(6)
+
+const dirOf = (name: string | undefined) => {
+  if (!name) fail('要写项目名字（看有哪些：mycut list）')
+  return projectDir(existsSync(path.join(path.resolve(name), 'cut.json')) ? path.resolve(name) : name)
+}
+const findAsset = (p: Project, name: string | undefined): Asset =>
+  Object.values(p.assets).find((a) => a.id === name || a.name === name || path.parse(a.name).name === name) ?? fail(`没有素材「${name ?? ''}」。有：${Object.values(p.assets).map((a) => `${a.id}=${a.name}`).join('、') || '（还没有）'}`)
+
+async function derivedOf(dir: string, p: Project): Promise<Record<string, Derived>> {
+  let last = 0
+  await ensure(dir, p, (id, d) => {
+    if (d.state === 'working' && Date.now() - last > 4000) {
+      last = Date.now()
+      note(`处理 ${p.assets[id]?.name ?? id}：${Math.round((d.progress ?? 0) * 100)}%`)
+    }
+  })
+  await settled(dir)
+  const out: Record<string, Derived> = {}
+  for (const id of Object.keys(p.assets)) out[id] = (await readDerived(dir, id)) ?? { state: 'error', error: '没有处理成功' }
+  return out
+}
+const wordsOf = (d: Record<string, Derived>) => Object.fromEntries(Object.entries(d).flatMap(([id, x]) => (x.words ? [[id, x.words] as const] : [])))
+
+/** change and save, refusing a result that is worse than before */
+async function edit(dir: string, f: (p: Project) => Project | Promise<Project>): Promise<{ before: Project; project: Project; etag: string }> {
+  for (let i = 0; ; i++) {
+    const { project: before, etag } = await read(dir)
+    const was = new Set(model.check(before))
+    const project = await f(structuredClone(before))
+    const bad = model.check(project ?? ({} as Project)).filter((b) => !was.has(b))
+    if (bad.length) fail(`没有存，改完会有问题：\n- ${bad.slice(0, 20).join('\n- ')}`)
+    try {
+      return { before, project, etag: await write(dir, project, etag) }
+    } catch (e) {
+      if (!(e instanceof Refused && e.status === 409) || i > 4) throw e
+    }
+  }
+}
+const changed = (r: { before: Project; project: Project; etag: string }) => say(`已存（${model.duration(r.before).toFixed(2)} 秒 → ${model.duration(r.project).toFixed(2)} 秒），etag ${r.etag}`)
+
+/** filming needs the app's own browser */
+async function app<T>(job: object): Promise<T> {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'mycut-'))
+  const result = path.join(tmp, 'result.json')
+  try {
+    const packed = !!process.versions.electron
+    const bin = packed ? process.execPath : (await import('electron')).default as unknown as string
+    const env: NodeJS.ProcessEnv = { ...process.env }
+    delete env.ELECTRON_RUN_AS_NODE
+    const arg = `--cli=${Buffer.from(JSON.stringify({ ...job, result })).toString('base64url')}`
+    await new Promise<void>((ok, no) => {
+      const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+      c.stderr.on('data', (b: Buffer) => {
+        for (const l of b.toString().split('\n')) if (/^\d+%/.test(l)) note(l)
+      })
+      c.on('error', no)
+      c.on('close', () => ok())
+    })
+    const r = JSON.parse(await readFile(result, 'utf8').catch(() => '{"ok":false,"error":"App 没有回应"}')) as { ok: boolean; error?: string }
+    if (!r.ok) fail(r.error ?? '失败')
+    return r as T
+  } finally {
+    await rm(tmp, { recursive: true, force: true })
+  }
+}
+
+const commands: Record<string, () => Promise<void>> = {
+  async list() {
+    const all = await list()
+    say(`项目文件夹：${config().root}`)
+    for (const p of all) say(`${p.folder}  ${p.dur.toFixed(1)} 秒  ${p.width}x${p.height}  ${new Date(p.updated).toLocaleString('zh-CN')}${p.problems ? `  ⚠ ${p.problems} 个问题` : ''}`)
+    if (!all.length) say('（还没有项目）')
+  },
+  async new() {
+    const [w, h] = (flag('size') ?? '1080x1920').split('x').map(Number)
+    if (!(w > 0 && h > 0)) fail('--size 写成 1080x1920')
+    say(await create(rest[1] ?? '', { width: w, height: h, fps: num(flag('fps'), 30) }))
+  },
+  async show() {
+    const dir = dirOf(rest[1])
+    const { project: p, etag } = await read(dir)
+    if (flag('json')) return say(JSON.stringify({ etag, project: p }, null, 1))
+    say(`${p.name}  ${model.duration(p).toFixed(2)} 秒  ${p.width}x${p.height}/${p.fps}  etag ${etag}\n${dir}/cut.json`)
+    say('\n素材')
+    for (const a of Object.values(p.assets)) {
+      const d = await readDerived(dir, a.id)
+      say(`  ${a.id}  ${a.name}  ${a.kind}${a.dur ? ` ${a.dur.toFixed(2)} 秒` : ''}${a.width ? ` ${a.width}x${a.height}` : ''}${a.speech ? ' 讲话' : ''}${a.alpha ? ' 透明' : ''}${d?.words ? ` 有逐字稿(${d.words.length})` : ''}${d?.state === 'ready' ? '' : ' 还没处理'}`)
+    }
+    for (const t of [...p.tracks].reverse()) {
+      say(`\n轨道 ${t.id}「${t.name}」${t.kind}${t.main ? ' 主轨' : ''}${t.music ? ' 音乐' : ''}${t.muted ? ' 静音' : ''}${t.hidden ? ' 隐藏' : ''}${t.locked ? ' 锁定' : ''}`)
+      for (const c of t.clips) {
+        const what = model.isText(c) ? `「${c.text.replace(/\n/g, ' / ')}」${c.hl ? ` 高亮「${c.hl}」` : ''}${c.sub ? ` ${c.sub}` : ''}${c.style && c.style !== 'caption' ? ` [${c.style}]` : ''}` : `${p.assets[c.asset]?.name ?? c.asset}  素材 ${c.in.toFixed(2)}–${(c.in + c.dur * model.speedOf(c)).toFixed(2)}${c.speed && c.speed !== 1 ? ` ${c.speed}x` : ''}${c.gain ? ` ${c.gain}dB` : ''}${c.muted ? ' 静音' : ''}${c.scale && c.scale !== 1 ? ` 放大${c.scale}` : ''}${c.zoomTo ? ` 推到${c.zoomTo}` : ''}`
+        say(`  ${sec(c.start)}–${sec(model.end(c))}  ${c.id}  ${what}`)
+      }
+    }
+    for (const n of p.notes) say(`\n备注 ${sec(n.t)}${n.done ? ' ✓' : ''} ${n.text}`)
+    const bad = model.check(p)
+    if (bad.length) say(`\n⚠ ${bad.join('\n⚠ ')}`)
+  },
+  async words() {
+    const dir = dirOf(rest[1])
+    const { project: p } = await read(dir)
+    const line = (ws: { w: string; a: number; b: number }[]) => {
+      let cur: typeof ws = []
+      const flush = () => cur.length && say(`${sec(cur[0].a)}–${sec(cur.at(-1)!.b)}  ${model.joinWords(cur)}`)
+      for (const w of ws) {
+        if (cur.length && (w.a - cur.at(-1)!.b > 0.3 || cur.length >= 14)) {
+          flush()
+          cur = []
+        }
+        cur.push(w)
+      }
+      flush()
+    }
+    if (flag('asset')) {
+      const words = (await readDerived(dir, findAsset(p, flag('asset')).id))?.words ?? fail('这个素材还没有逐字稿（mycut transcribe）')
+      if (flag('json')) return say(JSON.stringify(words))
+      return line(words.map((w) => ({ w: w.w, a: w.s, b: w.e })))
+    }
+    const all = model.spoken(p, wordsOf(Object.fromEntries(await Promise.all(Object.keys(p.assets).map(async (id) => [id, (await readDerived(dir, id)) ?? { state: 'error' }] as [string, Derived])))))
+    if (flag('json')) return say(JSON.stringify(all))
+    if (!all.length) say('主轨道还没有逐字稿（mycut transcribe）')
+    line(all.map((w) => ({ w: w.w, a: w.ts, b: w.te })))
+  },
+  async check() {
+    const bad = model.check((await read(dirOf(rest[1]))).project)
+    say(bad.length ? bad.map((b) => `- ${b}`).join('\n') : '没有问题')
+    if (bad.length) process.exitCode = 1
+  },
+  async import() {
+    const dir = dirOf(rest[1])
+    const files = rest.slice(2)
+    if (!files.length) fail('要写文件')
+    if (flag('id') && (files.length > 1 || !/^\w{1,30}$/.test(flag('id')!))) fail('--id 只能配一个文件，用英文和数字')
+    const { project } = await read(dir)
+    if (flag('id') && project.assets[flag('id')!]) fail(`已经有素材 ${flag('id')}`)
+    const add: Asset[] = []
+    for (const f of files) add.push({ ...(await assetFor(dir, path.resolve(f))), ...(flag('speech') ? { speech: true } : {}), ...(flag('id') ? { id: flag('id')! } : {}) })
+    // ready before the project knows it, so an open window does not start the same work
+    const made = await derivedOf(dir, { ...project, assets: Object.fromEntries(add.map((a) => [a.id, a])) })
+    for (const a of add) if (made[a.id].state !== 'ready') fail(`${a.name}：${made[a.id].error}`)
+    await update(dir, (p) => ({ ...p, assets: { ...p.assets, ...Object.fromEntries(add.map((a) => [a.id, a])) } }))
+    for (const a of add) say(`${a.id}  ${a.name}  ${a.kind}${a.dur ? `  ${a.dur.toFixed(2)} 秒` : ''}`)
+  },
+  async transcribe() {
+    const dir = dirOf(rest[1])
+    const { project: p } = await read(dir)
+    const a = findAsset(p, rest[2])
+    await derivedOf(dir, { ...p, assets: { [a.id]: a } })
+    note('听写中（1 分钟的片大约半分钟）…')
+    const words = await transcribe(dir, a, () => {}, flag('lang') ?? 'zh')
+    await update(dir, (x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech: true } } }))
+    say(`${words.length} 个词。看内容：mycut words ${rest[1]} --asset ${a.id}`)
+  },
+  async 'set-words'() {
+    const dir = dirOf(rest[1])
+    const a = findAsset((await read(dir)).project, rest[2])
+    const words = JSON.parse(await readFile(rest[3] ?? fail('要写 words.json'), 'utf8')) as Word[]
+    await setWords(dir, a.id, words)
+    await update(dir, (x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech: true } } }))
+    say(`${words.length} 个词`)
+  },
+  async cut() {
+    const t = rest.slice(2).map((x) => num(x, 0))
+    if (!t.length || t.length % 2) fail('要写成对的秒数：开始 结束')
+    const ranges: [number, number][] = []
+    for (let i = 0; i < t.length; i += 2) ranges.push(t[i + 1] > t[i] ? [t[i], t[i + 1]] : fail(`${t[i]} 到 ${t[i + 1]} 不对`))
+    changed(await edit(dirOf(rest[1]), (p) => model.cutRanges(p, ranges)))
+  },
+  async pauses() {
+    const dir = dirOf(rest[1])
+    let n = 0
+    const r = await edit(dir, async (p) => {
+      const cuts = model.pauseCuts(model.spoken(p, wordsOf(await derivedOf(dir, p))), num(flag('over'), 0.35), num(flag('keep'), 0.12))
+      n = cuts.length
+      return model.cutRanges(p, cuts)
+    })
+    say(`去掉 ${n} 处停顿`)
+    changed(r)
+  },
+  async captions() {
+    const dir = dirOf(rest[1])
+    let n = 0
+    const r = await edit(dir, async (p) => {
+      const all = model.spoken(p, wordsOf(await derivedOf(dir, p)))
+      if (!all.length) fail('主轨道还没有逐字稿（mycut transcribe）')
+      const clips = model.captionsFromWords(p, all, num(flag('max'), 9))
+      n = clips.length
+      const track = p.tracks.find((t) => t.kind === 'text' && t.id === 'captions') ?? p.tracks.find((t) => t.kind === 'text') ?? fail('没有文字轨道')
+      if (track.locked) fail('字幕轨锁定了')
+      return { ...p, tracks: p.tracks.map((t) => (t === track ? { ...t, clips } : t)) }
+    })
+    say(`${n} 条字幕`)
+    changed(r)
+  },
+  async run() {
+    const dir = dirOf(rest[1])
+    const script = (await import(pathToFileURL(path.resolve(rest[2] ?? fail('要写 script.mjs'))).href)) as { default: (p: Project, m: typeof model, ctx: object) => Project | Promise<Project> }
+    if (typeof script.default !== 'function') fail('script 要 export default (p, m, ctx) => 新项目')
+    changed(
+      await edit(dir, async (p) => {
+        const words = Object.fromEntries((await Promise.all(Object.keys(p.assets).map(async (id) => [id, (await readDerived(dir, id))?.words] as const))).filter(([, w]) => w))
+        const r = await script.default(p, model, { words, spoken: () => model.spoken(p, words as Record<string, Word[]>), asset: (n: string) => findAsset(p, n), dir })
+        return r ?? fail('script 没有传回项目')
+      }),
+    )
+  },
+  async write() {
+    const dir = dirOf(rest[1])
+    const next = JSON.parse(await readFile(rest[2] ?? fail('要写 cut.json'), 'utf8')) as Project
+    const bad = model.check(next)
+    if (bad.length) fail(`没有存：\n- ${bad.join('\n- ')}`)
+    say(`已存，etag ${await write(dir, next, flag('base') ?? fail('要写 --base <etag>（mycut show 第一行）'))}`)
+  },
+  async snapshot() {
+    const dir = dirOf(rest[1])
+    const times = rest.slice(2).map((x) => num(x, 0))
+    if (!times.length) fail('要写秒数')
+    const { project } = await read(dir)
+    await derivedOf(dir, project)
+    const out = path.resolve(flag('out') ?? path.join(dir, '.cut', 'snapshots'))
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(out, { recursive: true })
+    const r = await app<{ files: string[] }>({ do: 'stills', folder: path.relative(config().root, dir), times, out: `${out}/` })
+    for (const f of r.files) say(f)
+  },
+  async export() {
+    const dir = dirOf(rest[1])
+    const { project } = await read(dir)
+    const bad = model.check(project)
+    if (bad.length) fail(`先修好再导出：\n- ${bad.join('\n- ')}`)
+    await derivedOf(dir, project)
+    const r = await app<{ files: { path: string; what: string; bytes: number; lufs?: number; peak?: number }[]; warnings: string[] }>({
+      do: 'export',
+      folder: path.relative(config().root, dir),
+      options: { name: flag('name'), nobgm: !!flag('nobgm'), share: !!flag('share'), srt: !!flag('srt') },
+    })
+    for (const f of r.files) say(`${f.what}  ${f.path}  ${(f.bytes / 1e6).toFixed(1)} MB${f.lufs === undefined ? '' : `  ${f.lufs} LUFS  最高 ${f.peak} dB`}`)
+    for (const w of r.warnings) say(`⚠ ${w}`)
+  },
+  async config() {
+    const patch: Parameters<typeof saveConfig>[0] = {}
+    if (flag('root')) patch.root = path.resolve(flag('root')!)
+    if (flags.has('library'))
+      patch.libraries = flags.get('library')!.map((l, i) => {
+        const [name, p, kind] = l.split('=')
+        if (!name || !p || !['music', 'sfx', 'video'].includes(kind)) fail('--library 写成 名字=文件夹=music|sfx|video')
+        return { id: `l${i + 1}`, name, path: path.resolve(p), kind: kind as 'music' }
+      })
+    if (flags.has('fonts')) patch.fonts = flags.get('fonts')!.map((f) => path.resolve(f))
+    say(JSON.stringify(Object.keys(patch).length ? await saveConfig(patch) : config(), null, 2))
+  },
+}
+
+const cmd = commands[rest[0]]
+if (!cmd || flag('help')) {
+  say(HELP)
+  process.exitCode = rest[0] && !cmd ? 1 : 0
+} else
+  cmd().catch((e: Error) => {
+    note(e instanceof Refused ? `✗ ${e.message}` : `✗ ${e.stack}`)
+    process.exitCode = 1
+  })

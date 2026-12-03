@@ -1,0 +1,312 @@
+// Shows the project at any moment and plays it. Sound is the clock; the picture
+// follows it and skips a frame rather than fall behind.
+
+import type { VideoSample } from 'mediabunny'
+import type { Derived } from '../server/media'
+import { duration, frame, isMedia, speedOf, styleOf, isText, type MediaClip, type Project } from '../shared/model'
+import { duckCurve, schedule } from './audio'
+import { forgetTexts, layers, visible, type Picture } from './compose'
+import { Reader, sinkFor, sourceTime } from './frames'
+import { Compositor } from './gl'
+import { loadFont } from './text'
+
+export const fileUrl = (folder: string, f: string) => `/api/file?p=${encodeURIComponent(folder)}&f=${encodeURIComponent(f)}`
+
+/** everything the engine loads for one project folder */
+export class Media {
+  images = new Map<string, ImageBitmap>()
+  private imageJobs = new Map<string, Promise<void>>()
+  private buffers = new Map<string, AudioBuffer>()
+  private bufferJobs = new Map<string, Promise<void>>()
+  derived: Record<string, Derived> = {}
+  constructor(
+    readonly folder: string,
+    private decode: BaseAudioContext,
+  ) {}
+
+  url(asset: string): string | null {
+    const f = this.derived[asset]?.play
+    return f ? `${fileUrl(this.folder, f)}&v=${this.derived[asset].stamp}` : null
+  }
+  image(asset: string): Promise<void> {
+    const u = this.url(asset)
+    if (!u) return Promise.resolve()
+    if (!this.imageJobs.has(u))
+      this.imageJobs.set(
+        u,
+        fetch(u)
+          .then((r) => r.blob())
+          .then((b) => createImageBitmap(b, { premultiplyAlpha: 'premultiply' }))
+          .then((b) => void this.images.set(asset, b)),
+      )
+    return this.imageJobs.get(u)!
+  }
+  private key = (asset: string, speed: number) => `${asset}@${speed}@${this.derived[asset]?.stamp}`
+  sound = (asset: string, speed: number) => this.buffers.get(this.key(asset, speed)) ?? null
+  loadSound(asset: string, speed: number): Promise<void> {
+    const f = this.derived[asset]?.audio
+    const key = this.key(asset, speed)
+    if (!f) return Promise.resolve()
+    if (!this.bufferJobs.has(key)) {
+      const u = speed === 1 ? `${fileUrl(this.folder, f)}&v=${this.derived[asset].stamp}` : `/api/stretch?p=${encodeURIComponent(this.folder)}&asset=${asset}&speed=${speed}`
+      const job = fetch(u)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`声音读不到：${asset}`))))
+        .then((b) => this.decode.decodeAudioData(b))
+        .then((b) => void this.buffers.set(key, b))
+      job.catch(() => this.bufferJobs.delete(key))
+      this.bufferJobs.set(key, job)
+    }
+    return this.bufferJobs.get(key)!
+  }
+  /** load what the project needs; resolves when it is all there */
+  async prepare(p: Project): Promise<void> {
+    const jobs: Promise<unknown>[] = []
+    for (const t of p.tracks)
+      for (const c of t.clips) {
+        if (isText(c)) {
+          const s = styleOf(p, c)
+          jobs.push(loadFont(s.font), loadFont(s.subFont))
+        } else if (p.assets[c.asset]?.kind === 'image') jobs.push(this.image(c.asset))
+        if (isMedia(c) && this.derived[c.asset]?.audio) jobs.push(this.loadSound(c.asset, speedOf(c)))
+      }
+    await Promise.all(jobs)
+  }
+}
+
+export interface Drawable {
+  sample: VideoSample | null
+  key: string
+}
+
+/** VideoSample → something WebGL takes; the frame is closed after drawing */
+export function pictureOf(media: Media, c: MediaClip, p: Project, sample: VideoSample | null, open: VideoFrame[]): Picture | null {
+  const a = p.assets[c.asset]
+  if (a?.kind === 'image') {
+    const b = media.images.get(c.asset)
+    return b ? { src: b, key: `${c.asset}${media.derived[c.asset]?.stamp}`, w: b.width, h: b.height } : null
+  }
+  if (!sample) return null
+  const f = sample.toVideoFrame()
+  open.push(f)
+  return { src: f, key: `${c.asset}@${sample.timestamp}`, w: sample.displayWidth, h: sample.displayHeight }
+}
+
+export class Player {
+  readonly ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  readonly media: Media
+  private out = this.ctx.createGain()
+  private gl: Compositor
+  private p: Project
+  private t = 0
+  private readers = new Map<string, Reader>()
+  private stopSound: (() => void) | null = null
+  private started = { ctx: 0, t: 0 }
+  private raf = 0
+  private playing = false
+  private session = 0
+  private stillBusy = false
+  private stillAgain = false
+  private lastK = -1
+  onTime: (t: number) => void = () => {}
+  onState: (playing: boolean) => void = () => {}
+  onError: (e: Error) => void = () => {}
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    folder: string,
+    p: Project,
+  ) {
+    this.gl = new Compositor(canvas)
+    this.media = new Media(folder, this.ctx)
+    this.out.connect(this.ctx.destination)
+    this.p = p
+  }
+
+  get time() {
+    return this.t
+  }
+  get isPlaying() {
+    return this.playing
+  }
+  setVolume(v: number) {
+    this.out.gain.value = v
+  }
+
+  /** a new version of the project; while playing, sound and picture pick it up at once */
+  set(p: Project, derived: Record<string, Derived>) {
+    const before = this.p
+    this.p = p
+    this.media.derived = derived
+    void this.media
+      .prepare(p)
+      .then(() => {
+        forgetTextsOnNewFonts()
+        if (this.p !== p) return
+        if (this.playing) this.restart()
+        else void this.still()
+      })
+      .catch((e) => this.onError(e as Error))
+    if (this.t > duration(p)) this.seek(duration(p))
+    else if (!this.playing && before !== p) void this.still()
+  }
+
+  seek(t: number) {
+    this.t = Math.min(Math.max(0, t), Math.max(0, duration(this.p)))
+    this.onTime(this.t)
+    if (this.playing) this.restart()
+    else void this.still()
+  }
+
+  /** draw the current moment exactly; only the newest request matters while one is running */
+  async still(): Promise<void> {
+    if (this.stillBusy) {
+      this.stillAgain = true
+      return
+    }
+    this.stillBusy = true
+    try {
+      do {
+        this.stillAgain = false
+        const p = this.p
+        const last = Math.max(0, frame(p, duration(p)) - 1)
+        const k = Math.min(last, Math.floor(this.t * p.fps + 1e-3))
+        const got = new Map<string, VideoSample | null>()
+        await Promise.all(
+          visible(p, k)
+            .filter(isMedia)
+            .map(async (c) => {
+              const u = this.media.url(c.asset)
+              if (p.assets[c.asset]?.kind === 'image') await this.media.image(c.asset)
+              else if (u) got.set(c.id, (await (await sinkFor(u))?.getSample(sourceTime(p, c, k))) ?? null)
+            }),
+        )
+        if (!this.playing) this.draw(p, k, (c) => got.get(c.id) ?? null)
+        for (const s of got.values()) s?.close()
+      } while (this.stillAgain && !this.playing)
+    } catch (e) {
+      this.onError(e as Error)
+    } finally {
+      this.stillBusy = false
+    }
+  }
+
+  private draw(p: Project, k: number, sample: (c: MediaClip) => VideoSample | null) {
+    const open: VideoFrame[] = []
+    this.gl.draw(
+      p.width,
+      p.height,
+      layers(p, k, (c) => pictureOf(this.media, c, p, sample(c), open)),
+    )
+    for (const f of open) f.close()
+  }
+
+  private tend(k: number) {
+    const p = this.p
+    const soon = k + Math.round(p.fps * 1.0)
+    const keep = new Set<string>()
+    for (const t of p.tracks) {
+      if (t.kind !== 'video' || t.hidden) continue
+      for (const c of t.clips) {
+        if (!isMedia(c) || p.assets[c.asset]?.kind !== 'video') continue
+        const a = frame(p, c.start)
+        const b = frame(p, c.start + c.dur)
+        if (b <= k || a > soon) continue
+        keep.add(c.id)
+        const u = this.media.url(c.asset)
+        if (!this.readers.has(c.id) && u) this.readers.set(c.id, new Reader(u, p, c, Math.max(a, k)))
+      }
+    }
+    for (const [id, r] of this.readers)
+      if (!keep.has(id)) {
+        r.close()
+        this.readers.delete(id)
+      }
+  }
+
+  private drop() {
+    for (const r of this.readers.values()) r.close()
+    this.readers.clear()
+    this.stopSound?.()
+    this.stopSound = null
+    cancelAnimationFrame(this.raf)
+  }
+
+  async play() {
+    if (this.playing) return
+    if (this.t >= duration(this.p) - 1.5 / this.p.fps) this.t = 0
+    this.playing = true
+    this.onState(true)
+    await this.begin()
+  }
+  private restart() {
+    void this.begin()
+  }
+
+  private async begin() {
+    const my = ++this.session
+    this.drop()
+    void this.ctx.resume()
+    const p = this.p
+    const from = this.t
+    const k0 = Math.floor(from * p.fps + 1e-3)
+    this.tend(k0)
+    // wait for the first pictures, but not forever
+    const until = performance.now() + 1500
+    const here = new Set(visible(p, k0).map((c) => c.id))
+    while ([...this.readers].some(([id, r]) => here.has(id) && !r.ready(k0)) && performance.now() < until) await new Promise((r) => setTimeout(r, 8))
+    if (my !== this.session || !this.playing) return
+    const duck = duckCurve(p, (a) => this.media.derived[a]?.rms)
+    const at = this.ctx.currentTime + 0.06
+    this.stopSound = schedule(this.ctx, this.out, p, this.media.sound, duck, from, at)
+    this.started = { ctx: at, t: from }
+    this.lastK = -1
+    const total = duration(p)
+    const loop = () => {
+      if (my !== this.session || !this.playing) return
+      const heard = this.ctx.currentTime - (this.ctx.outputLatency || this.ctx.baseLatency || 0)
+      const t = this.started.t + Math.max(0, heard - this.started.ctx)
+      if (t >= total) {
+        this.t = total
+        this.pause()
+        return
+      }
+      this.t = t
+      const k = Math.floor(t * p.fps + 1e-3)
+      if (k !== this.lastK) {
+        this.lastK = k
+        this.tend(k)
+        this.draw(p, k, (c) => this.readers.get(c.id)?.peek(k) ?? null)
+        this.onTime(t)
+      }
+      this.raf = requestAnimationFrame(loop)
+    }
+    this.raf = requestAnimationFrame(loop)
+  }
+
+  pause() {
+    if (!this.playing) return
+    this.playing = false
+    this.session++
+    this.drop()
+    // stop on a whole frame
+    this.t = Math.floor(this.t * this.p.fps + 1e-3) / this.p.fps
+    this.onTime(this.t)
+    this.onState(false)
+    void this.still()
+  }
+
+  dispose() {
+    this.playing = false
+    this.session++
+    this.drop()
+    void this.ctx.close()
+    this.gl.dispose()
+  }
+}
+
+let seenFonts = 0
+function forgetTextsOnNewFonts() {
+  if (document.fonts.size === seenFonts) return
+  seenFonts = document.fonts.size
+  forgetTexts()
+}
