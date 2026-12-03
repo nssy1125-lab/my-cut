@@ -24,6 +24,8 @@ export interface Config {
   libraries: Library[]
   /** folders with font files */
   fonts: string[]
+  /** the look of texts in a new project */
+  styles?: Project['styles']
 }
 
 const HOME_DIR = process.env.MYCUT_HOME || path.join(os.homedir(), '.mycut')
@@ -140,7 +142,8 @@ export async function create(name: string, o: { width?: number; height?: number;
   if (!clean) throw new Refused('项目要有名字')
   const dir = projectDir(clean)
   if (existsSync(path.join(dir, FILE))) throw new Refused(`已经有「${clean}」这个项目了`, 409)
-  await write(dir, newProject(name.trim() || clean, o), null)
+  const p = newProject(name.trim() || clean, o)
+  await write(dir, { ...p, styles: { ...p.styles, ...config().styles } }, null)
   return dir
 }
 
@@ -151,7 +154,8 @@ export interface ProjectInfo {
   width: number
   height: number
   updated: number
-  thumb: string | null
+  /** when its picture was made, 0 = none yet */
+  poster: number
   problems: number
 }
 
@@ -164,7 +168,6 @@ export async function list(): Promise<ProjectInfo[]> {
     if (!existsSync(file)) continue
     try {
       const { project: p } = await read(path.join(root, d.name))
-      const first = p.tracks.find((t) => t.main)?.clips[0]
       out.push({
         folder: d.name,
         name: p.name,
@@ -172,11 +175,11 @@ export async function list(): Promise<ProjectInfo[]> {
         width: p.width,
         height: p.height,
         updated: (await stat(file)).mtimeMs,
-        thumb: first?.type === 'media' ? first.asset : null,
+        poster: (await stat(path.join(root, d.name, '.cut', 'poster.jpg')).catch(() => null))?.mtimeMs ?? 0,
         problems: check(p).length,
       })
     } catch {
-      out.push({ folder: d.name, name: `${d.name}（cut.json 读不了）`, dur: 0, width: 0, height: 0, updated: 0, thumb: null, problems: 1 })
+      out.push({ folder: d.name, name: `${d.name}（cut.json 读不了）`, dur: 0, width: 0, height: 0, updated: 0, poster: 0, problems: 1 })
     }
   }
   return out.sort((a, b) => b.updated - a.updated)

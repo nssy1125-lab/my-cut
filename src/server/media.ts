@@ -4,7 +4,7 @@
 
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -197,9 +197,9 @@ async function build(dir: string, p: Project, a: Asset, tell: (d: Derived) => vo
 
   if (a.kind === 'video') {
     const fps = p.fps
-    // keep up to twice the picture's size, so a close-up stays sharp
-    const maxW = Math.round(p.width * 2)
-    const maxH = Math.round(p.height * 2)
+    // half again the picture's size, so a 150% close-up stays sharp
+    const maxW = Math.round(p.width * 1.5)
+    const maxH = Math.round(p.height * 1.5)
     const box = `scale=w='min(iw,max(${maxW},trunc(${maxH}*iw/ih)))':h=-2:flags=lanczos`
     if (a.alpha) {
       const dec = info.codec === 'vp9' ? ['-c:v', 'libvpx-vp9'] : info.codec === 'vp8' ? ['-c:v', 'libvpx'] : []
@@ -215,7 +215,7 @@ async function build(dir: string, p: Project, a: Asset, tell: (d: Derived) => vo
       d.play = rel(
         await make(
           `${a.id}.mp4`,
-          (f) => ['-i', src, '-an', '-vf', `fps=${fps}:start_time=0,${sdr}${box},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', String(Math.round(fps / 2)), '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', f],
+          (f) => ['-i', src, '-an', '-vf', `fps=${fps}:start_time=0,${sdr}${box},format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-g', String(Math.round(fps / 2)), '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', f],
           (t) => progress((t / a.dur) * 0.9),
         ),
       )
@@ -293,6 +293,18 @@ export async function settled(dir: string): Promise<void> {
     if (!mine.length) return
     await Promise.all(mine)
   }
+}
+
+/** delete what can be made again from the originals; words stay. Returns the bytes freed. */
+export async function clean(dir: string): Promise<number> {
+  let n = 0
+  for (const f of await readdir(derivedDir(dir)).catch(() => [])) {
+    if (!/\.(mp4|webm|flac)$/.test(f)) continue
+    const at = path.join(derivedDir(dir), f)
+    n += (await stat(at)).size
+    await unlink(at)
+  }
+  return n
 }
 
 const stretching = new Map<string, Promise<string>>()

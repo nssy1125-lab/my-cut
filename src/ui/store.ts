@@ -1,0 +1,375 @@
+// What is open, how it changes, and how it is saved. Every change is a function
+// from one project to the next, so undo is a list of projects.
+
+import { useRef, useSyncExternalStore } from 'react'
+import { Player } from '../engine/player'
+import { accepts, CAPTION_STYLE, duration, end, findClip, insert, isMedia, isText, MIN_FRAMES, q as whole, uid, type Asset, type Clip, type MediaClip, type Project, type TextClip, type Track } from '../shared/model'
+import { api, ApiError, CLIENT, openProject, q, type Derived, type Imported, type Opened } from './api'
+import { loadFonts, poster } from './render'
+
+export interface Toast {
+  id: number
+  text: string
+  bad?: boolean
+}
+export type Saving = 'saved' | 'waiting' | 'saving' | 'conflict' | 'failed'
+
+export interface State {
+  p: Project
+  derived: Record<string, Derived>
+  sel: string[]
+  playing: boolean
+  saving: Saving
+  saveError: string
+  canUndo: boolean
+  canRedo: boolean
+  toasts: Toast[]
+  snap: boolean
+  safe: boolean
+  /** captions: change them all together, or only this one */
+  together: boolean
+  tab: string
+  /** another program changed the file just now */
+  outside: number
+}
+
+let toastId = 0
+
+export class Editor {
+  readonly folder: string
+  readonly dir: string
+  state: State
+  player: Player | null = null
+  time = 0
+  volume = 1
+  private etag: string
+  private past: Project[] = []
+  private future: Project[] = []
+  private mergeKey = ''
+  private mergeAt = 0
+  private subs = new Set<() => void>()
+  private timeSubs = new Set<() => void>()
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private busy: Promise<void> | null = null
+  private dirty = false
+  private events: EventSource
+  clipboard: { clip: Clip; track: string; at: number }[] = []
+  exportSteps = new Map<string, (step: string, f: number) => void>()
+
+  constructor(folder: string, o: Opened) {
+    this.folder = folder
+    this.dir = o.dir
+    this.etag = o.etag
+    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, safe: false, together: true, tab: 'media', outside: 0 }
+    this.events = new EventSource(`/api/events?p=${q(folder)}`)
+    const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
+    on<{ id: string; d: Derived }>('derived', ({ id, d }) => {
+      this.put({ derived: { ...this.state.derived, [id]: d } })
+      if (d.state !== 'working') this.player?.set(this.state.p, this.state.derived)
+    })
+    on<{ etag: string; by: string }>('saved', (d) => d.by !== CLIENT && void this.outside(d.etag))
+    on<{ etag: string }>('file', (d) => void this.outside(d.etag))
+    on<{ message: string }>('bad', (d) => this.toast(`cut.json 在外面被改坏了：${d.message}`, true))
+    on<{ job: string; step: string; f: number }>('export', (d) => this.exportSteps.get('now')?.(d.step, 0.75 + d.f * 0.25))
+    for (const bad of o.problems.slice(0, 3)) this.toast(bad, true)
+    window.addEventListener('beforeunload', this.leaving)
+  }
+
+  static async open(folder: string): Promise<Editor> {
+    const [o] = await Promise.all([openProject(folder), loadFonts()])
+    return new Editor(folder, o)
+  }
+
+  private leaving = (e: BeforeUnloadEvent) => {
+    if (this.dirty) {
+      void this.save()
+      e.preventDefault()
+    }
+  }
+  private pictured: Project | null = null
+  async picture() {
+    const p = this.state.p
+    if (p === this.pictured) return
+    this.pictured = p
+    // without it the first page only shows an icon
+    await poster(this.folder, p, this.state.derived).catch(() => {})
+  }
+  async close() {
+    await this.flush()
+    this.events.close()
+    this.player?.dispose()
+    this.player = null
+    window.removeEventListener('beforeunload', this.leaving)
+  }
+
+  attach(canvas: HTMLCanvasElement) {
+    const pl = new Player(canvas, this.folder, this.state.p)
+    pl.onTime = (t) => {
+      this.time = t
+      for (const f of this.timeSubs) f()
+    }
+    pl.onState = (playing) => this.put({ playing })
+    pl.onError = (e) => this.toast(e.message, true)
+    pl.setVolume(this.volume)
+    this.player = pl
+    pl.set(this.state.p, this.state.derived)
+    pl.seek(this.time)
+    return () => {
+      if (this.player === pl) this.player = null
+      pl.dispose()
+    }
+  }
+
+  // ---------- subscribing ----------
+  sub = (f: () => void) => {
+    this.subs.add(f)
+    return () => void this.subs.delete(f)
+  }
+  subTime = (f: () => void) => {
+    this.timeSubs.add(f)
+    return () => void this.timeSubs.delete(f)
+  }
+  put(s: Partial<State>) {
+    this.state = { ...this.state, ...s }
+    for (const f of this.subs) f()
+  }
+  toast(text: string, bad = false) {
+    const t = { id: ++toastId, text, bad }
+    this.put({ toasts: [...this.state.toasts.filter((x) => x.text !== text), t].slice(-4) })
+    setTimeout(() => this.put({ toasts: this.state.toasts.filter((x) => x.id !== t.id) }), bad ? 9000 : 3500)
+  }
+  /** run something that may fail, and say so */
+  async tryIt<T>(f: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await f()
+    } catch (e) {
+      this.toast((e as Error).message, true)
+      return undefined
+    }
+  }
+
+  // ---------- changing ----------
+  /** changes with the same key close together are one step for undo */
+  edit(f: (p: Project) => Project, key = '') {
+    const before = this.state.p
+    const p = f(before)
+    if (p === before) return
+    const merge = !!key && key === this.mergeKey && (key.startsWith('drag') || Date.now() - this.mergeAt < 1200)
+    if (!merge) this.past = [...this.past.slice(-199), before]
+    this.mergeKey = key
+    this.mergeAt = Date.now()
+    this.future = []
+    this.show(p)
+  }
+  private show(p: Project, dirty = true) {
+    const ids = new Set(p.tracks.flatMap((t) => t.clips.map((c) => c.id)))
+    this.put({ p, sel: this.state.sel.filter((id) => ids.has(id)), canUndo: this.past.length > 0, canRedo: this.future.length > 0 })
+    this.player?.set(p, this.state.derived)
+    if (dirty) this.later()
+  }
+  undo() {
+    const p = this.past.at(-1)
+    if (!p) return
+    this.past = this.past.slice(0, -1)
+    this.future = [...this.future, this.state.p]
+    this.mergeKey = ''
+    this.show(p)
+  }
+  redo() {
+    const p = this.future.at(-1)
+    if (!p) return
+    this.future = this.future.slice(0, -1)
+    this.past = [...this.past, this.state.p]
+    this.mergeKey = ''
+    this.show(p)
+  }
+  select(ids: string[]) {
+    if (ids.length !== this.state.sel.length || ids.some((x, i) => x !== this.state.sel[i])) this.put({ sel: ids })
+  }
+  seek(t: number) {
+    const p = this.state.p
+    t = Math.min(Math.max(0, whole(p, t)), duration(p))
+    if (this.player) this.player.seek(t)
+    else this.time = t
+  }
+
+  // ---------- saving ----------
+  private later() {
+    this.dirty = true
+    if (this.state.saving === 'conflict') return
+    this.put({ saving: 'waiting' })
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.save(), 500)
+  }
+  async flush() {
+    clearTimeout(this.timer)
+    while (this.dirty && this.state.saving !== 'conflict' && this.state.saving !== 'failed') await this.save()
+  }
+  private async save(): Promise<void> {
+    if (this.busy) return this.busy
+    if (!this.dirty) return
+    this.busy = (async () => {
+      this.dirty = false
+      this.put({ saving: 'saving' })
+      try {
+        const r = await api<{ etag: string }>(`project?p=${q(this.folder)}&etag=${this.etag}`, { method: 'PUT', json: this.state.p })
+        this.etag = r.etag
+        this.put({ saving: this.dirty ? 'waiting' : 'saved' })
+      } catch (e) {
+        this.dirty = true
+        const conflict = e instanceof ApiError && e.status === 409
+        this.put({ saving: conflict ? 'conflict' : 'failed', saveError: (e as Error).message })
+        if (!conflict) this.timer = setTimeout(() => void this.save(), 4000)
+      }
+    })()
+    await this.busy
+    this.busy = null
+    if (this.dirty && this.state.saving === 'waiting') this.later()
+  }
+  /** somebody else (Claude, the command line) saved */
+  private async outside(etag: string) {
+    if (this.busy) await this.busy
+    if (etag === this.etag || this.state.saving === 'conflict') return
+    const o = await openProject(this.folder).catch(() => null)
+    if (!o || o.etag === this.etag) return
+    if (this.dirty) return void this.put({ saving: 'conflict' })
+    this.take(o)
+  }
+  private take(o: Opened) {
+    this.etag = o.etag
+    this.past = [...this.past.slice(-199), this.state.p]
+    this.future = []
+    this.mergeKey = ''
+    this.dirty = false
+    this.put({ derived: { ...this.state.derived, ...o.derived }, saving: 'saved', outside: Date.now() })
+    this.show(o.project, false)
+    this.toast('项目在外面被改了，已经载入新版本（按撤销可以回到刚才）')
+  }
+  async resolve(whose: 'mine' | 'theirs') {
+    await this.tryIt(async () => {
+      const o = await openProject(this.folder)
+      if (whose === 'theirs') return this.take(o)
+      // theirs stays in .cut/history
+      this.etag = o.etag
+      this.put({ saving: 'waiting' })
+      await this.save()
+    })
+  }
+
+  // ---------- media ----------
+  async addFiles(paths: string[], o: { speech?: boolean } = {}): Promise<Asset[]> {
+    const known = Object.values(this.state.p.assets)
+    const have = paths.flatMap((f) => known.filter((a) => a.path === f || `${this.dir}/${a.path}` === f).slice(0, 1))
+    const fresh = paths.filter((f) => !known.some((a) => a.path === f || `${this.dir}/${a.path}` === f))
+    if (!fresh.length) return have
+    const r = await api<Imported>(`import?p=${q(this.folder)}`, { json: { paths: fresh } })
+    for (const e of r.errors) this.toast(e, true)
+    const added = r.assets.map((a) => (o.speech ? { ...a, speech: true } : a))
+    this.put({ derived: { ...this.state.derived, ...r.derived } })
+    this.edit((p) => ({ ...p, assets: { ...p.assets, ...Object.fromEntries(added.map((a) => [a.id, a])) } }))
+    return [...have, ...added]
+  }
+  async addDropped(files: File[]): Promise<Asset[]> {
+    const native = (window as unknown as { mycutApp?: { pathOf: (f: File) => string } }).mycutApp
+    const paths: string[] = []
+    for (const f of files) {
+      const p = native?.pathOf(f)
+      if (p) paths.push(p)
+      else {
+        this.toast(`正在复制 ${f.name}…`)
+        paths.push((await api<{ path: string }>(`upload?p=${q(this.folder)}&name=${q(f.name)}`, { method: 'PUT', body: f })).path)
+      }
+    }
+    return this.addFiles(paths)
+  }
+
+  /** a clip made from an asset, with the settings it usually needs */
+  clipFor(a: Asset, start: number, track?: Track): MediaClip {
+    const p = this.state.p
+    const film = duration(p)
+    const t = track
+    const c: MediaClip = { id: uid(), type: 'media', asset: a.id, start, in: 0, dur: a.kind === 'image' ? 3 : Math.max(MIN_FRAMES / p.fps, Math.floor(a.dur * p.fps + 1e-3) / p.fps) }
+    if (a.kind === 'audio') {
+      if (t?.music) {
+        Object.assign(c, { gain: -15, fadeIn: 0.6, fadeOut: 2 })
+        if (film > start + 0.5) c.dur = Math.min(c.dur, whole(p, film - start))
+      } else c.gain = a.speech ? 0 : -8
+    } else if (t && !t.main) {
+      c.muted = true
+      // b-roll rarely stays longer than a few seconds
+      if (a.kind === 'video') c.dur = Math.min(c.dur, 4)
+    }
+    return c
+  }
+  trackFor(a: Asset, kind?: 'music' | 'sfx'): Track | undefined {
+    const ts = this.state.p.tracks.filter((t) => !t.locked)
+    if (a.kind === 'audio') return kind === 'music' ? ts.find((t) => t.music) : kind === 'sfx' || a.dur < 12 ? ts.find((t) => t.kind === 'audio' && !t.music) : (ts.find((t) => t.music) ?? ts.find((t) => t.kind === 'audio'))
+    const main = ts.find((t) => t.main)
+    if (main && !main.clips.length) return main
+    return a.kind === 'video' && (a.speech || a.dur > 20) ? main : (ts.find((t) => t.kind === 'video' && !t.main) ?? main)
+  }
+  place(a: Asset, at = this.time, trackId?: string, kind?: 'music' | 'sfx') {
+    const p = this.state.p
+    let t = p.tracks.find((x) => x.id === trackId)
+    if (!t || t.locked || !accepts(t, this.clipFor(a, 0, t), p)) t = this.trackFor(a, kind)
+    if (!t) return this.toast('没有可以放的轨道（可能锁定了）', true)
+    const c = this.clipFor(a, whole(p, t.music && trackId === undefined ? 0 : at), t)
+    this.edit((x) => insert(x, t.id, c))
+    this.select([c.id])
+  }
+  addText(style: string, text: string) {
+    const p = this.state.p
+    const t = p.tracks.find((x) => x.kind === 'text' && !x.locked && (style === CAPTION_STYLE ? x.id === 'captions' : x.id !== 'captions')) ?? p.tracks.find((x) => x.kind === 'text' && !x.locked)
+    if (!t) return this.toast('文字轨道都锁定了', true)
+    const c: TextClip = { id: uid(), type: 'text', text, start: whole(p, this.time), dur: 2, style }
+    this.edit((x) => insert(x, t.id, c))
+    this.select([c.id])
+  }
+  copy() {
+    const p = this.state.p
+    const list = this.state.sel.map((id) => findClip(p, id)).filter((x) => !!x)
+    if (!list.length) return
+    const first = Math.min(...list.map((x) => x.clip.start))
+    this.clipboard = list.map((x) => ({ clip: structuredClone(x.clip), track: x.track.id, at: x.clip.start - first })).sort((a, b) => a.at - b.at)
+    this.toast(list.length > 1 ? `已复制 ${list.length} 段` : '已复制')
+  }
+  paste(at = this.time) {
+    if (!this.clipboard.length) return
+    const ids: string[] = []
+    this.edit((p) => {
+      for (const x of this.clipboard) {
+        const c = { ...structuredClone(x.clip), id: uid(), start: whole(p, at + x.at) }
+        if (isMedia(c) && !p.assets[c.asset]) continue
+        const t = p.tracks.find((t) => t.id === x.track && !t.locked) ?? p.tracks.find((t) => accepts(t, c, p) && !t.locked)
+        if (!t) continue
+        p = insert(p, t.id, c)
+        ids.push(c.id)
+      }
+      return p
+    })
+    this.select(ids)
+  }
+}
+
+export const clipsOf = (p: Project, ids: string[]): Clip[] => ids.map((id) => findClip(p, id)?.clip).filter((c) => !!c)
+export const captionTrack = (p: Project) => p.tracks.find((t) => t.kind === 'text' && t.id === 'captions') ?? p.tracks.find((t) => t.kind === 'text')
+export const styleName = (s: string) => ({ caption: '字幕', title: '大字', label: '标签' })[s] ?? s
+export { duration, end, isMedia, isText }
+
+const same = (a: unknown, b: unknown) => {
+  if (Object.is(a, b)) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  return a.every((x, i) => Object.is(x, b[i]))
+}
+/** part of the state; arrays are compared item by item */
+export function useEd<T>(ed: Editor, pick: (s: State) => T): T {
+  const last = useRef<{ v: T } | null>(null)
+  return useSyncExternalStore(ed.sub, () => {
+    const v = pick(ed.state)
+    if (last.current && same(last.current.v, v)) return last.current.v
+    last.current = { v }
+    return v
+  })
+}
+/** the current time, rounded by `f` so a component is drawn only when that changes */
+export const useTime = <T extends string | number | boolean>(ed: Editor, f: (t: number) => T): T => useSyncExternalStore(ed.subTime, () => f(ed.time))

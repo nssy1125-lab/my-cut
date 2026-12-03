@@ -1,0 +1,18 @@
+appId: com.mycut.app
+productName: MY CUT
+directories: { output: release, buildResources: build }
+# plain files, so the command line can run from inside the app
+asar: false
+files:
+  - dist/**
+  - package.json
+  - "!node_modules"
+electronLanguages: [zh_CN, en]
+mac:
+  target: [{ target: dir }]
+  category: public.app-category.video
+  identity: "-"
+  hardenedRuntime: false
+  gatekeeperAssess: false
+win:
+  target: [{ target: nsis }]

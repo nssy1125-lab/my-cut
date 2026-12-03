@@ -22,5 +22,11 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "build": "tsc -p . && vite build && node build.mjs",
+    "start": "npm run build && electron .",
+    "dev": "npm run build && node dist/dev.mjs",
+    "test": "vitest run"
   }
 }

@@ -1,0 +1,122 @@
+# 给剪辑师和 Claude：用 MY CUT 剪片
+
+一支片 = 一个文件夹里的 `cut.json`。App 和 `mycut` 命令改的是同一个档。窗口开着时，你改完它立刻更新；对方可以看、可以撤销、可以接着改。
+
+## 规矩
+
+1. **开工先看**：`mycut show <项目>`。最后有「备注」，那是对方要你改的地方。对方可能刚改过，不要照你上次记得的样子做。
+2. **只改要改的**。不要从头重新生成整份时间轴，会盖掉对方手动调过的东西。
+3. **不要直接写 `cut.json`**。用 `mycut` 命令或 `mycut run`，它会先检查、留历史、避免两边互相盖掉。
+4. **东西要分开放**：讲话在主画面，B-roll、字幕、大字、音效、音乐各在自己的轨道。不要把字幕或音乐烧进一整支影片再导入，那样对方什么都调不了。
+5. **改完看画面**：`mycut snapshot <项目> 1.5 8 20`，打开 PNG 检查，再说做好了。
+6. **做完一条备注就标完成**（见下面的例子），不要删。
+7. 原片只读。成片用 `mycut export`，它自己加版本号，不会盖掉旧的。
+
+## 从原片到成片
+
+```bash
+mycut new 我的片
+mycut import 我的片 ~/原片.mp4 --speech --id aroll
+mycut transcribe 我的片 aroll
+mycut run 我的片 start.mjs
+mycut pauses 我的片
+mycut words 我的片
+mycut cut 我的片 12.4 15.1 30.2 31.0
+mycut captions 我的片
+mycut export 我的片 --share --nobgm --srt
+```
+
+`start.mjs` 把原片放上主轨道：
+
+```js
+export default (p, m) => m.insert(p, 'main', {
+  id: 'a1', type: 'media', asset: 'aroll', start: 0, in: 0, dur: m.q(p, p.assets.aroll.dur - 0.05),
+})
+```
+
+听写会听错名字和英文。先校对再出字幕：`mycut words <项目> --asset aroll --json` 存成档，改好错字（时间不要动），`mycut set-words <项目> aroll words.json`。
+
+`mycut captions` 会换掉整条字幕轨。已经有人改过字幕，就用 `mycut run` 只改那几条。
+
+## `mycut run`：用程序改
+
+脚本拿到现在的项目，传回新的。有错就不存，会告诉你哪里错。
+
+```js
+// edit.mjs → mycut run 我的片 edit.mjs
+export default (p, m, ctx) => {
+  const q = (t) => m.q(p, t)                        // 对齐整帧，所有时间都要过这个
+  const said = ctx.spoken()                          // 成片里的每个字：{ w, ts, te, clip, asset }
+  const at = said.find((x) => x.w.includes('OpenAI')).ts
+
+  // B-roll 盖在讲话上面，静音，慢慢推近 5%；不能比素材长
+  const len = q(Math.min(2, p.assets.b1.dur - 0.05))
+  p = m.insert(p, 'broll', { id: m.uid(), type: 'media', asset: 'b1', start: q(at), dur: len, in: 0, muted: true, zoomTo: 1.05 })
+
+  // 大字
+  p = m.insert(p, 'titles', { id: m.uid(), type: 'text', style: 'title', text: '30 秒学会', hl: '30 秒', start: 0, dur: q(2) })
+
+  // 改一条字幕
+  const c = p.tracks.find((t) => t.id === 'captions').clips.find((x) => x.text.includes('gift'))
+  if (c) p = m.patchClip(p, [c.id], (x) => ({ ...x, text: x.text.replace('gift', 'GIF') }))
+
+  // 备注标完成
+  return { ...p, notes: p.notes.map((n) => (n.text.includes('GIF') ? { ...n, done: true } : n)) }
+}
+```
+
+| 函数 | 做什么 |
+| --- | --- |
+| `insert(p, 轨道, 片段)` | 放进去。主轨道会推开后面的；其他轨道找最近的空位 |
+| `cutRange(p, 开始, 结束)` / `cutRanges` | 整支片剪掉一段，各轨道一起合拢，音乐不动 |
+| `remove(p, [编号])` | 删除。主轨道会合拢 |
+| `move(p, 编号, 开始, 轨道?)` | 搬位置；主轨道是换顺序，上面的 B-roll 和字幕跟着走 |
+| `trim(p, 编号, 'l' 或 'r', 时间)` | 拉长或缩短一边 |
+| `split(p, 时间, [编号]?)` | 分割 |
+| `setSpeed(p, 编号, 倍数)` | 变速 |
+| `patchClip(p, [编号], (c) => ({ ...c, … }))` | 改任何属性 |
+| `captionsFromWords(p, 字, 宽度)` | 由文字稿做字幕片段，宽度以中文字数算 |
+
+## 格式
+
+时间是秒，对齐整帧。位置是像素，从画面正中央算，往右往下是正的（1080×1920 的画面：`y: 370` 在中间偏下）。`start` 是时间轴上的位置，`in` 是素材里的位置。
+
+**轨道**：`main` 主画面（不能有空隙）、`broll`、`captions`、`titles`、`sfx`、`music`。可以加轨道；`tracks` 里越后面的画面越上层。
+
+**画面和声音片段** `type: "media"`
+
+| 属性 | 意思 |
+| --- | --- |
+| `asset` `start` `dur` `in` | 哪个素材、放哪里、多长、从素材第几秒开始 |
+| `speed` | 1 = 原速 |
+| `gain` `muted` `fadeIn` `fadeOut` | 音量 dB、静音、淡入淡出秒数（画面也会淡） |
+| `x` `y` `scale` `rot` `opacity` | 位置、大小（1 = 刚好）、角度、透明度 0–1 |
+| `fit` | `cover` 填满（默认，会裁）或 `contain` 完整显示 |
+| `backdrop` | `contain` 时后面垫什么：`blur`、`black`、`none` |
+| `zoomTo` | 到结尾时慢慢放大到几倍，例如 1.05 |
+| `color` | `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows`（−100 到 100）、`vignette`（0–100） |
+
+**文字片段** `type: "text"`
+
+| 属性 | 意思 |
+| --- | --- |
+| `text` | 内容，`\n` 换行 |
+| `hl` | 要变色的词，要和 `text` 里一字不差 |
+| `sub` | 下面的小字（英文） |
+| `style` | `caption`、`title`、`label`，或项目里自己加的 |
+| `over` | 只改这一条的样式，例如 `{ "size": 120, "color": "#111111" }` |
+| `x` `y` `scale` `rot` `opacity` `anim` | 位置等；`anim`：`none` `fade` `pop` `up` |
+
+想让全部字幕一起变，改 `p.styles.caption`，不要逐条改。新项目的默认样式在 `~/.mycut/config.json` 的 `styles`。
+
+**声音**：`audio.duck` 讲话时音乐降几 dB，`audio.loudness` 成片响度（默认 −14 LUFS）。要让音乐自动压低，讲话的素材要有 `speech: true`（导入时加 `--speech`）。
+
+## 复杂的动画
+
+3D、抠像、图解、特别的转场，MY CUT 不做。用 HyperFrames 或其他工具渲染成**一个场景一个档**的透明影片（ProRes 4444 `.mov` 或 VP9 `.webm`），再 `mycut import` 放上轨道。字幕和音乐仍然留在 MY CUT 里，不要画进去。
+
+## 出错时
+
+- 「项目已经在别处改过了」：对方同时存了。重新 `mycut show`，照新的样子再做一次。
+- 「没有存：…」：它列出的就是要修的地方。
+- 改坏了：App 里按 ⌘Z；窗口没开的话，旧版本在 `<项目>/.cut/history/`，用 `mycut write <项目> <旧档> --base <etag>` 放回去。

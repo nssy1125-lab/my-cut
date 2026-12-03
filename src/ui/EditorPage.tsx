@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RP } from 'react'
+import { duration, end, findClip, frame, remove, split, trim, uid, type Project } from '../shared/model'
+import type { ExportResult } from '../server/finish'
+import { exportFilm } from '../engine/export'
+import { api, type ExportOptions } from './api'
+import { Icon } from './icons'
+import { addNote, Inspector } from './Inspector'
+import { Panels } from './Panels'
+import { Stage } from './Stage'
+import { clipsOf, useEd, type Editor } from './store'
+import { Timeline } from './Timeline'
+
+const zoomCmd = (what: string) => window.dispatchEvent(new CustomEvent('mycut-zoom', { detail: what }))
+const atHead = (ed: Editor) => {
+  const p = ed.state.p
+  const k = frame(p, ed.time)
+  const inside = (id: string) => {
+    const c = findClip(p, id)?.clip
+    return !!c && frame(p, c.start) < k && k < frame(p, end(c))
+  }
+  const picked = ed.state.sel.filter(inside)
+  if (picked.length) return picked
+  return (p.tracks.find((t) => t.main)?.clips ?? []).filter((c) => inside(c.id)).map((c) => c.id)
+}
+export const doSplit = (ed: Editor) => {
+  const ids = atHead(ed)
+  if (!ids.length) return ed.toast('播放头下面没有可以分割的片段')
+  ed.edit((p) => split(p, ed.time, ids))
+}
+const doTrim = (ed: Editor, edge: 'l' | 'r') => {
+  const [id] = atHead(ed)
+  if (!id) return
+  const f = findClip(ed.state.p, id)!
+  const at = ed.time
+  ed.edit((p) => trim(p, id, edge, at))
+  if (edge === 'l' && f.track.main) ed.seek(f.clip.start)
+}
+const doDelete = (ed: Editor) => {
+  const ids = ed.state.sel
+  if (!ids.length) return
+  const first = Math.min(...clipsOf(ed.state.p, ids).map((c) => c.start))
+  const main = ids.some((id) => findClip(ed.state.p, id)?.track.main)
+  ed.edit((p) => remove(p, ids))
+  if (main) ed.seek(Math.min(first, duration(ed.state.p)))
+}
+const jump = (ed: Editor, way: 1 | -1) => {
+  const p = ed.state.p
+  const k = frame(p, ed.time)
+  const cuts = [...new Set([0, frame(p, duration(p)), ...p.tracks.filter((t) => t.main || t.clips.some((c) => ed.state.sel.includes(c.id))).flatMap((t) => t.clips.flatMap((c) => [frame(p, c.start), frame(p, end(c))]))])].sort((a, b) => a - b)
+  const to = way > 0 ? cuts.find((x) => x > k) : cuts.findLast((x) => x < k)
+  if (to !== undefined) ed.seek(to / p.fps)
+}
+
+function useKeys(ed: Editor, openExport: () => void) {
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement
+      const typing = el.closest?.('input:not([type=range]):not([type=checkbox]):not([type=color]), textarea, select, [contenteditable]')
+      const cmd = e.metaKey || e.ctrlKey
+      const k = e.key.toLowerCase()
+      if (typing) {
+        if (e.key === 'Escape') (el as HTMLElement).blur()
+        // undo in a text field is the film's undo: every letter was already a change of the film
+        if (!(cmd && k === 'z')) return
+      }
+      if (document.querySelector('.veil')) return
+      const p = ed.state.p
+      const run = (g: () => unknown) => {
+        e.preventDefault()
+        g()
+      }
+      if (cmd) {
+        if (k === 'z') return run(() => (e.shiftKey ? ed.redo() : ed.undo()))
+        if (k === 'y') return run(() => ed.redo())
+        if (k === 'b') return run(() => doSplit(ed))
+        if (k === 'c') return void (!window.getSelection()?.toString() && run(() => ed.copy()))
+        if (k === 'x') return run(() => { ed.copy(); doDelete(ed) })
+        if (k === 'v') return run(() => ed.paste())
+        if (k === 'd') return run(() => { ed.copy(); ed.paste(Math.max(...clipsOf(p, ed.state.sel).map(end), 0)) })
+        if (k === 'a') return run(() => ed.select(p.tracks.filter((t) => !t.locked).flatMap((t) => t.clips.map((c) => c.id))))
+        if (k === 'e') return run(openExport)
+        if (k === 's') return run(() => void ed.flush())
+        if (k === '=' || k === '+') return run(() => zoomCmd('in'))
+        if (k === '-') return run(() => zoomCmd('out'))
+        return
+      }
+      if (e.altKey) return
+      switch (e.key) {
+        case ' ':
+          return run(() => (ed.state.playing ? ed.player?.pause() : void ed.player?.play()))
+        case 'Backspace':
+        case 'Delete':
+          return run(() => doDelete(ed))
+        case 'ArrowLeft':
+        case 'ArrowRight':
+          if (el.matches?.('input[type=range]')) return
+          return run(() => { ed.player?.pause(); ed.seek(ed.time + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / p.fps)) })
+        case 'ArrowUp':
+        case 'ArrowDown':
+          return run(() => jump(ed, e.key === 'ArrowUp' ? -1 : 1))
+        case 'Home':
+          return run(() => ed.seek(0))
+        case 'End':
+          return run(() => ed.seek(duration(p)))
+        case 'Escape':
+          return run(() => ed.select([]))
+        case '=':
+        case '+':
+          return run(() => zoomCmd('in'))
+        case '-':
+          return run(() => zoomCmd('out'))
+      }
+      if (k === 's') run(() => doSplit(ed))
+      else if (k === 'q') run(() => doTrim(ed, 'l'))
+      else if (k === 'w') run(() => doTrim(ed, 'r'))
+      else if (k === 'm') run(() => addNote(ed))
+      else if (k === 'n') run(() => ed.put({ snap: !ed.state.snap }))
+      else if (k === 'z' && e.shiftKey) run(() => zoomCmd('fit'))
+    }
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [ed, openExport])
+}
+
+const SAVE: Record<string, string> = { saved: '已保存', waiting: '保存中…', saving: '保存中…', failed: '还没存到', conflict: '两边都改了' }
+
+function TopBar({ ed, back, openExport }: { ed: Editor; back: () => void; openExport: () => void }) {
+  const [name, saving, err, undo, redo] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError, s.canUndo, s.canRedo] as const)
+  return (
+    <header className="top">
+      <div className="side">
+        <button title="回到所有项目" onClick={back}><Icon n="back" /> 项目</button>
+        <button disabled={!undo} title="撤销 (⌘Z)" onClick={() => ed.undo()}><Icon n="undo" /></button>
+        <button disabled={!redo} title="重做 (⇧⌘Z)" onClick={() => ed.redo()}><Icon n="redo" /></button>
+      </div>
+      <div className="title">
+        <input value={name} aria-label="片名" spellCheck={false} size={Math.max(6, [...name].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 2 : 1), 2))} onChange={(e) => ed.edit((p) => ({ ...p, name: e.target.value }), 'name')} />
+        <small className={saving} title={err}>{SAVE[saving]}</small>
+      </div>
+      <div className="side end">
+        <button className="primary" onClick={openExport}><Icon n="out" /> 导出</button>
+      </div>
+    </header>
+  )
+}
+
+function Conflict({ ed }: { ed: Editor }) {
+  const saving = useEd(ed, (s) => s.saving)
+  if (saving !== 'conflict') return null
+  return (
+    <div className="conflict">
+      你在改的时候，别的地方（剪辑师或命令行）也存了一版。要留哪一版？另一版会留在历史里。
+      <button onClick={() => void ed.resolve('mine')}>留我这边的</button>
+      <button onClick={() => void ed.resolve('theirs')}>用对方的</button>
+    </div>
+  )
+}
+
+function ToolBar({ ed }: { ed: Editor }) {
+  const [snap, sel] = useEd(ed, (s) => [s.snap, s.sel] as const)
+  return (
+    <div className="toolbar">
+      <button title="在播放头分割 (S)" onClick={() => doSplit(ed)}><Icon n="split" /> 分割</button>
+      <button title="剪掉播放头左边 (Q)" onClick={() => doTrim(ed, 'l')}><Icon n="cutL" /></button>
+      <button title="剪掉播放头右边 (W)" onClick={() => doTrim(ed, 'r')}><Icon n="cutR" /></button>
+      <button title="删除选中的 (Delete)" disabled={!sel.length} onClick={() => doDelete(ed)}><Icon n="trash" /> 删除</button>
+      <button title="加备注 (M)" onClick={() => addNote(ed)}><Icon n="flag" /> 备注</button>
+      <span className="gap" />
+      <button className={snap ? 'on' : ''} title="拖动时自动对齐 (N)" onClick={() => ed.put({ snap: !snap })}><Icon n="magnet" /> 吸附</button>
+      <button title="缩小 (−)" onClick={() => zoomCmd('out')}>−</button>
+      <button title="放大 (＋)" onClick={() => zoomCmd('in')}><Icon n="plus" size={13} /></button>
+      <button title="整条片放进画面 (⇧Z)" onClick={() => zoomCmd('fit')}><Icon n="fit" /></button>
+    </div>
+  )
+}
+
+function Toasts({ ed }: { ed: Editor }) {
+  const toasts = useEd(ed, (s) => s.toasts)
+  return <div className="toasts" role="status">{toasts.map((t) => <div key={t.id} className={t.bad ? 'bad' : ''}>{t.text}<button aria-label="关闭" onClick={() => ed.put({ toasts: ed.state.toasts.filter((x) => x.id !== t.id) })}><Icon n="x" size={12} /></button></div>)}</div>
+}
+
+function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
+  const p: Project = useEd(ed, (s) => s.p)
+  const [o, setO] = useState<ExportOptions>(() => {
+    try {
+      return { nobgm: false, share: true, srt: false, ...(JSON.parse(localStorage.getItem('mycut-export') ?? '{}') as ExportOptions), name: p.name }
+    } catch {
+      return { share: true, name: p.name }
+    }
+  })
+  const [now, setNow] = useState<{ step: string; f: number } | null>(null)
+  const [done, setDone] = useState<ExportResult | null>(null)
+  const [bad, setBad] = useState('')
+  const stop = useRef(false)
+  const set = (f: Partial<ExportOptions>) => setO((x) => ({ ...x, ...f }))
+  const hasMusic = p.tracks.some((t) => t.music && !t.muted && t.clips.length)
+  const go = async () => {
+    const { name: _, ...rest } = o
+    localStorage.setItem('mycut-export', JSON.stringify(rest))
+    stop.current = false
+    setBad('')
+    setDone(null)
+    ed.player?.pause()
+    const say = (step: string, f: number) => setNow({ step, f })
+    ed.exportSteps.set('now', say)
+    try {
+      await ed.flush()
+      setDone(await exportFilm(ed.folder, ed.state.p, ed.state.derived, { ...o, nobgm: o.nobgm && hasMusic }, say, () => stop.current))
+    } catch (e) {
+      if (!stop.current) setBad((e as Error).message)
+    }
+    ed.exportSteps.delete('now')
+    setNow(null)
+  }
+  return (
+    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && !now && close()} onKeyDown={(e) => e.key === 'Escape' && !now && close()}>
+      <div className="dialog" role="dialog" aria-label="导出">
+        <h2>{done ? '导出好了' : '导出成片'}</h2>
+        {done ? (
+          <>
+            <ul className="results">
+              {done.files.map((f) => (
+                <li key={f.path}>
+                  <div>
+                    <b>{f.what}</b>
+                    <small>{f.path.split('/').at(-1)}，{(f.bytes / 1e6).toFixed(1)} MB{f.lufs !== undefined && f.lufs > -60 ? `，响度 ${f.lufs} LUFS` : ''}</small>
+                  </div>
+                  <button onClick={() => void ed.tryIt(() => api('reveal', { json: { path: f.path } }))}><Icon n="folder" /> 在文件夹显示</button>
+                </li>
+              ))}
+            </ul>
+            {done.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
+            <div className="buttons"><button onClick={() => setDone(null)}>再导出一次</button><button className="primary" onClick={close}>完成</button></div>
+          </>
+        ) : now ? (
+          <>
+            <div className="progress"><i style={{ width: `${now.f * 100}%` }} /></div>
+            <p>{now.step} {Math.round(now.f * 100)}%</p>
+            <div className="buttons">{now.f < 0.7 && <button onClick={() => (stop.current = true)}>取消</button>}</div>
+          </>
+        ) : (
+          <>
+            <label className="field">文件名<input value={o.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></label>
+            <p className="tip">会存成「名字_v1、_v2…」，不会盖掉以前的。</p>
+            <label className="check"><input type="checkbox" checked={!!o.share} onChange={(e) => set({ share: e.target.checked })} />多一个手机版（30 MB 以内，方便传给别人看）</label>
+            <label className="check"><input type="checkbox" disabled={!hasMusic} checked={!!o.nobgm && hasMusic} onChange={(e) => set({ nobgm: e.target.checked })} />多一个无音乐版（想在 Instagram 里加歌时用）</label>
+            <label className="check"><input type="checkbox" checked={!!o.srt} onChange={(e) => set({ srt: e.target.checked })} />字幕档 .srt</label>
+            {p.notes.some((n) => !n.done) && <p className="warn">还有 {p.notes.filter((n) => !n.done).length} 条备注没做完。</p>}
+            {bad && <p className="warn">{bad}</p>}
+            <div className="buttons"><button onClick={close}>取消</button><button className="primary" disabled={!duration(p)} onClick={() => void go()}>开始导出</button></div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function EditorPage({ ed, native, back }: { ed: Editor; native: boolean; back: () => void }) {
+  const [exporting, setExporting] = useState(false)
+  const openExport = useCallback(() => setExporting(true), [])
+  const [tall, setTall] = useState(() => Math.min(Math.max(200, +(localStorage.getItem('mycut-tall') ?? 350)), 800))
+  useKeys(ed, openExport)
+  const bar = (e: RP) => {
+    e.preventDefault()
+    const y = e.clientY
+    const go = (ev: PointerEvent) => setTall(Math.min(window.innerHeight - 330, Math.max(170, tall + y - ev.clientY)))
+    const up = () => {
+      window.removeEventListener('pointermove', go)
+      window.removeEventListener('pointerup', up)
+      setTall((t) => { localStorage.setItem('mycut-tall', String(t)); return t })
+    }
+    window.addEventListener('pointermove', go)
+    window.addEventListener('pointerup', up)
+  }
+  return (
+    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: `48px minmax(0, 1fr) 6px 38px ${Math.min(tall, window.innerHeight - 330)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+      <TopBar ed={ed} back={back} openExport={openExport} />
+      <div className="middle">
+        <Panels ed={ed} native={native} />
+        <Stage ed={ed} />
+        <Inspector ed={ed} />
+      </div>
+      <div className="splitter" onPointerDown={bar} />
+      <ToolBar ed={ed} />
+      <Timeline ed={ed} />
+      <Conflict ed={ed} />
+      {exporting && <ExportDialog ed={ed} close={() => setExporting(false)} />}
+      <Toasts ed={ed} />
+    </div>
+  )
+}
+const ids = new WeakMap<Editor, string>()
+const uidOf = (ed: Editor) => ids.get(ed) ?? (ids.set(ed, uid()), ids.get(ed)!)

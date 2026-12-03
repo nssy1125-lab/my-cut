@@ -146,7 +146,7 @@ describe('transcript', () => {
   })
   it('long pauses become short ones', () => {
     const p = film()
-    const after = cutRanges(p, pauseCuts(spoken(p, { v: words }), 0.4, 0.1))
+    const after = cutRanges(p, pauseCuts(p, spoken(p, { v: words }), 0.4, 0.1))
     const s = spoken(after, { v: words })
     for (let i = 1; i < s.length; i++) expect(s[i].ts - s[i - 1].te).toBeLessThan(0.17)
     expect(s).toHaveLength(9)
@@ -160,6 +160,37 @@ describe('transcript', () => {
   })
 })
 
+describe('real speech', () => {
+  const talk = (t: string, step = 0.15): Word[] => t.split('|').map((w, i) => ({ w, s: 4 + i * step, e: 4 + (i + 1) * step }))
+  const lines = (t: string) => {
+    const p = newProject('t')
+    p.assets = { v: { id: 'v', name: 'a.mp4', kind: 'video', path: 'a.mp4', dur: 60, hasAudio: true } }
+    p.tracks[0].clips = [clip('a', 0, 60)]
+    const c = captionsFromWords(p, spoken(p, { v: talk(t) }))
+    p.tracks[2].clips = c
+    expect(check(p)).toEqual([])
+    return c.map((x) => x.text)
+  }
+  it('a caption never ends inside a word', () => {
+    const a = lines('告诉|你的|AI|用|Blender|搭|建|你要|的|场|景')
+    expect(a.join('')).toBe('告诉你的AI用Blender搭建你要的场景')
+    expect(a.some((x) => x.endsWith('搭') || x.startsWith('建'))).toBe(false)
+    const b = lines('全部|你|自由|发挥|第三|步|把|视频|的|prompt|写|出来|在|同一个|chat')
+    expect(b).toContain('全部你自由发挥')
+    expect(b.some((x) => x.endsWith('第三') || x === '步')).toBe(false)
+  })
+  it('the silence before and after speech is a pause too, but a clip without speech is not', () => {
+    const p = film()
+    p.tracks[0].clips = [{ ...clip('x', 0, 3, 40), muted: true }, clip('a', 3, 10, 0)]
+    const said = spoken(p, { v: [{ w: '你好', s: 4, e: 5 }, { w: '再见', s: 5.1, e: 6 }] })
+    const cuts = pauseCuts(p, said)
+    expect(cuts).toHaveLength(2)
+    expect(cuts[0][0]).toBeCloseTo(3.06)
+    expect(cuts[0][1]).toBeCloseTo(6.94)
+    expect(cuts[1][1]).toBe(13)
+  })
+})
+
 describe('check', () => {
   it('says what is wrong in a file written by hand', () => {
     const p = film()
@@ -170,4 +201,13 @@ describe('check', () => {
     const bad = check(p).join('\n')
     for (const s of ['空隙', '高亮', '超出素材长度', '整帧', '找不到素材']) expect(bad).toContain(s)
   })
+})
+
+it('after a reorder nothing on another track overlaps', () => {
+  const p = film()
+  p.tracks.find((t) => t.id === 'captions')!.clips = [text('x', 0, 0.5), text('y', 7.8, 0.5)]
+  const moved = move(p, 'b', 0)
+  expect(moved.tracks[0].clips[0].id).toBe('b')
+  expect(check(moved)).toEqual([])
+  expect(at(moved, 'y')).toEqual([3.8, 0.2])
 })

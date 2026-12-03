@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { shared } from './Stage'
+import { CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { api } from './api'
+import { Icon } from './icons'
+import { fixHl } from './Panels'
+import { styleName, useEd, type Editor } from './store'
+import { stamp } from './Timeline'
+
+function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label: string; v: number; min: number; max: number; step?: number; unit?: string; base?: number; on: (v: number) => void; log?: boolean }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : 2
+  const done = () => {
+    if (typed !== null && typed.trim() !== '' && Number.isFinite(+typed)) on(Math.min(max, Math.max(min, +typed)))
+    setTyped(null)
+  }
+  const pos = log ? Math.log(Math.max(min, v) / min) / Math.log(max / min) : (v - min) / (max - min)
+  const from = log ? (x: number) => min * (max / min) ** x : (x: number) => min + x * (max - min)
+  const snapBase = (x: number) => (base !== undefined && Math.abs(pos - x) > 0 && Math.abs(from(x) - base) < (max - min) * 0.008 ? base : +(Math.round(from(x) / step) * step).toFixed(3))
+  return (
+    <div className={label.length > 5 ? 'num long' : 'num'}>
+      <span onDoubleClick={() => base !== undefined && on(base)} title={base !== undefined ? '双击还原' : undefined}>{label}</span>
+      <input type="range" min={0} max={1} step={0.001} value={Math.min(1, Math.max(0, pos))} aria-label={label} onChange={(e) => on(snapBase(+e.target.value))} onDoubleClick={() => base !== undefined && on(base)} />
+      <label>
+        <input value={typed ?? String(+v.toFixed(digits))} inputMode="decimal" aria-label={label} onFocus={(e) => { setTyped(String(+v.toFixed(digits))); e.target.select() }} onChange={(e) => setTyped(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const n = +(v + (e.key === 'ArrowUp' ? step : -step)).toFixed(3); on(Math.min(max, Math.max(min, n))); setTyped(String(n)) } }} />
+        {unit}
+      </label>
+    </div>
+  )
+}
+function Sec({ title, children, right, shut }: { title: string; children: ReactNode; right?: ReactNode; shut?: boolean }) {
+  const [open, setOpen] = useState(!shut)
+  return (
+    <section className="sec">
+      <h4>
+        <button onClick={() => setOpen(!open)}><span className={open ? 'arrow open' : 'arrow'}><Icon n="back" size={11} /></span>{title}</button>
+        {right}
+      </h4>
+      {open && children}
+    </section>
+  )
+}
+function Pick<T extends string>({ v, all, on }: { v: T; all: [T, string][]; on: (v: T) => void }) {
+  return <div className="pick">{all.map(([id, n]) => <button key={id} className={v === id ? 'on' : ''} onClick={() => on(id)}>{n}</button>)}</div>
+}
+function Hue({ label, v, on }: { label: string; v: string; on: (v: string) => void }) {
+  const hex = /^#[0-9a-f]{6}$/i.test(v) ? v : '#ffffff'
+  return (
+    <label className="hue">
+      {label}
+      <input type="color" value={hex} onChange={(e) => on(e.target.value.toUpperCase())} />
+    </label>
+  )
+}
+
+export function Inspector({ ed }: { ed: Editor }) {
+  const [p, sel] = useEd(ed, (s) => [s.p, s.sel] as const)
+  const found = sel.map((id) => findClip(p, id)).filter((x) => !!x)
+  if (!found.length) return <aside className="inspector"><FilmSettings ed={ed} p={p} /></aside>
+  const media = found.filter((x) => isMedia(x.clip))
+  const text = found.filter((x) => isText(x.clip))
+  const locked = found.some((x) => x.track.locked)
+  return (
+    <aside className="inspector">
+      {locked && <p className="warn">这条轨道锁定了，先解锁才能改。</p>}
+      <fieldset disabled={locked}>
+        {media.length === found.length ? <MediaForm ed={ed} p={p} list={media as { track: Track; clip: MediaClip }[]} /> : text.length === found.length ? <TextForm ed={ed} p={p} list={text.map((x) => x.clip as TextClip)} /> : <p className="tip">选了 {found.length} 段（有画面也有文字）。可以一起移动、复制或删除。</p>}
+      </fieldset>
+    </aside>
+  )
+}
+
+// ---------- film, image, sound ----------
+
+const TONES: [keyof Color, string][] = [['exposure', '曝光'], ['contrast', '对比'], ['saturation', '饱和度'], ['temperature', '色温'], ['tint', '色调'], ['highlights', '高光'], ['shadows', '阴影'], ['vignette', '暗角']]
+
+function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Track; clip: MediaClip }[] }) {
+  const c = list[0].clip
+  const ids = list.map((x) => x.clip.id)
+  const a = p.assets[c.asset]
+  const picture = list.every((x) => x.track.kind === 'video')
+  const sound = list.some((x) => p.assets[x.clip.asset]?.hasAudio || p.assets[x.clip.asset]?.kind === 'audio')
+  const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
+  const tone = (f: Color) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, color: { ...o.color, ...f } } : o)), `color${Object.keys(f)}-${ids[0]}`)
+  const same = p.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((o) => isMedia(o) && o.asset === c.asset && t.kind === 'video')))
+  return (
+    <>
+      <header>
+        <b>{list.length > 1 ? `${list.length} 段` : (a?.name ?? '找不到素材')}</b>
+        <small>{stamp(c.start, p.fps)} 起，长 {c.dur.toFixed(2)} 秒</small>
+      </header>
+      {picture && (
+        <Sec title="画面" right={<button className="mini" onClick={() => set({ x: 0, y: 0, scale: 1, rot: 0, opacity: 1, zoomTo: 1 })}>还原</button>}>
+          <Num label="大小" v={Math.round((c.scale ?? 1) * 100)} min={10} max={500} unit="%" base={100} log on={(v) => set({ scale: v / 100 })} />
+          <Num label="左右" v={c.x ?? 0} min={-p.width} max={p.width} base={0} on={(v) => set({ x: v })} />
+          <Num label="上下" v={c.y ?? 0} min={-p.height} max={p.height} base={0} on={(v) => set({ y: v })} />
+          <Num label="旋转" v={c.rot ?? 0} min={-180} max={180} unit="°" base={0} on={(v) => set({ rot: v })} />
+          <Num label="不透明" v={Math.round((c.opacity ?? 1) * 100)} min={0} max={100} unit="%" base={100} on={(v) => set({ opacity: v / 100 })} />
+          <Num label="慢慢推近" v={Math.round(((c.zoomTo ?? 1) - 1) * 100)} min={-30} max={60} unit="%" base={0} on={(v) => set({ zoomTo: +(1 + v / 100).toFixed(3) })} />
+          <div className="two">
+            <Pick v={c.fit ?? 'cover'} all={[['cover', '填满'], ['contain', '完整显示']]} on={(v) => set({ fit: v })} />
+            {c.fit === 'contain' && <Pick v={c.backdrop ?? 'none'} all={[['none', '透明'], ['blur', '模糊底'], ['black', '黑底']]} on={(v) => set({ backdrop: v })} />}
+          </div>
+        </Sec>
+      )}
+      {picture && (
+        <Sec title="调色" right={<button className="mini" onClick={() => set({ color: undefined }, 'color')}>还原</button>}>
+          {TONES.map(([k, n]) => <Num key={k} label={n} v={c.color?.[k] ?? 0} min={k === 'vignette' ? 0 : -100} max={100} base={0} on={(v) => tone({ [k]: v })} />)}
+          {same.length > list.length && (
+            <button className="wide" onClick={() => { ed.edit((x) => patchClip(x, same.map((o) => o.id), (o) => (isMedia(o) ? { ...o, color: c.color } : o))); ed.toast(`${same.length} 段都用这个颜色了`) }}>
+              套用到同一支影片的全部 {same.length} 段
+            </button>
+          )}
+        </Sec>
+      )}
+      {sound && (
+        <Sec title="声音" right={<button className="mini" onClick={() => set({ muted: !c.muted })}>{c.muted ? '打开' : '静音'}</button>}>
+          {c.muted ? <p className="tip">这段是静音的。</p> : (
+            <>
+              <Num label="音量" v={c.gain ?? 0} min={-40} max={12} step={0.5} unit="dB" base={0} on={(v) => set({ gain: v })} />
+              {picture && list.length === 1 && <button className="wide" onClick={() => ed.edit((x) => detachAudio(x, c.id))}>分离声音到音轨</button>}
+            </>
+          )}
+          {a?.kind === 'audio' && <label className="check"><input type="checkbox" checked={!!a.speech} onChange={(e) => { const speech = e.target.checked; ed.edit((x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech } } })) }} />里面有人讲话（剪主画面时一起剪）</label>}
+        </Sec>
+      )}
+      <Sec title="速度与淡入淡出">
+        {a?.kind !== 'image' && list.length === 1 && (
+          <>
+            <Num label="速度" v={c.speed ?? 1} min={0.25} max={4} step={0.05} unit="×" base={1} log on={(v) => ed.edit((x) => setSpeed(x, c.id, v), `speed-${c.id}`)} />
+            <div className="pick">{[0.5, 1, 1.1, 1.25, 1.5, 2].map((s) => <button key={s} className={(c.speed ?? 1) === s ? 'on' : ''} onClick={() => ed.edit((x) => setSpeed(x, c.id, s))}>{s}×</button>)}</div>
+          </>
+        )}
+        <Num label="淡入" v={c.fadeIn ?? 0} min={0} max={Math.min(5, Math.max(0.1, c.dur))} step={0.1} unit="秒" base={0} on={(v) => set({ fadeIn: v || undefined })} />
+        <Num label="淡出" v={c.fadeOut ?? 0} min={0} max={Math.min(5, Math.max(0.1, c.dur))} step={0.1} unit="秒" base={0} on={(v) => set({ fadeOut: v || undefined })} />
+      </Sec>
+    </>
+  )
+}
+
+// ---------- text ----------
+
+const SYSTEM_FONTS = ['PingFang SC', 'Songti SC', 'Kaiti SC', 'Heiti SC', 'Helvetica Neue', 'Arial', 'Georgia']
+let fontList: Promise<string[]> | null = null
+const useFonts = () => {
+  const [f, set] = useState<string[]>(SYSTEM_FONTS)
+  useEffect(() => void (fontList ??= api<{ fonts: { family: string }[] }>('fonts').then((r) => [...new Set([...r.fonts.map((x) => x.family), ...SYSTEM_FONTS])])).then(set).catch(() => {}), [])
+  return f
+}
+
+function TextForm({ ed, p, list }: { ed: Editor; p: Project; list: TextClip[] }) {
+  const together = useEd(ed, (s) => s.together)
+  const fonts = useFonts()
+  const c = list[0]
+  const ids = list.map((x) => x.id)
+  const style = c.style ?? CAPTION_STYLE
+  const s = styleOf(p, c)
+  const all = shared(ed, c)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [marked, setMarked] = useState('')
+  const set = (f: Partial<TextClip>) => ed.edit((x) => patchClip(x, ids, (o) => (isText(o) ? fixHl({ ...o, ...f }) : o)), `${Object.keys(f)}-${ids[0]}`)
+  /** the look: of every caption, or of this text */
+  const look = (f: TextStyle & { y?: number; anim?: TextClip['anim'] }) => {
+    const key = `look${Object.keys(f)}-${ids[0]}`
+    if (all) ed.edit((x) => ({ ...x, styles: { ...x.styles, [style]: { ...x.styles[style], ...f } } }), key)
+    else {
+      const { y, anim, ...over } = f
+      ed.edit((x) => patchClip(x, ids, (o) => (isText(o) ? { ...o, ...(y !== undefined ? { y } : {}), ...(anim ? { anim } : {}), ...(Object.keys(over).length ? { over: { ...o.over, ...over } } : {}) } : o)), key)
+    }
+  }
+  const others = p.tracks.flatMap((t) => t.clips).filter((o) => isText(o) && (o.style ?? CAPTION_STYLE) === style).length
+  const own = list.some((o) => o.over || (style === CAPTION_STYLE && (o.y !== undefined || o.x !== undefined || o.scale !== undefined)))
+  return (
+    <>
+      <header>
+        <b>{list.length > 1 ? `${list.length} 条文字` : styleName(style)}</b>
+        <small>{stamp(c.start, p.fps)} 起，长 {c.dur.toFixed(2)} 秒</small>
+      </header>
+      {list.length === 1 && (
+        <Sec title="内容">
+          <textarea ref={area} data-main-text rows={Math.min(5, c.text.split('\n').length + 1)} value={c.text} onChange={(e) => set({ text: e.target.value })} onSelect={(e) => setMarked(e.currentTarget.value.slice(e.currentTarget.selectionStart, e.currentTarget.selectionEnd))} />
+          <div className="line">
+            <button disabled={!marked.trim()} onClick={() => set({ hl: marked.trim() })}>高亮选中的字</button>
+            {c.hl && <button onClick={() => set({ hl: undefined })}>取消「{c.hl}」</button>}
+          </div>
+          <input placeholder="英文小字（可以不写）" value={c.sub ?? ''} onChange={(e) => set({ sub: e.target.value || undefined })} />
+        </Sec>
+      )}
+      {style === CAPTION_STYLE && (
+        <div className="scope">
+          <Pick v={together ? 'all' : 'one'} all={[['all', `一起改全部字幕（${others}）`], ['one', '只改选中的']]} on={(v) => ed.put({ together: v === 'all' })} />
+          {own && <button className="mini" onClick={() => ed.edit((x) => patchClip(x, ids, (o) => { if (!isText(o)) return o; const { over: _o, x: _x, y: _y, scale: _s, rot: _r, ...rest } = o; return rest }))}>这条跟回统一样式</button>}
+        </div>
+      )}
+      <Sec title="样子">
+        <div className="line">
+          <select value={s.font} onChange={(e) => look({ font: e.target.value })} aria-label="字体">
+            {[...new Set([s.font ?? '', ...fonts])].map((f) => <option key={f}>{f}</option>)}
+          </select>
+          <select value={String(s.weight ?? 600)} onChange={(e) => look({ weight: +e.target.value })} aria-label="粗细">
+            {[[300, '细'], [400, '一般'], [500, '中'], [600, '半粗'], [700, '粗'], [800, '很粗'], [900, '最粗']].map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+          </select>
+        </div>
+        <Num label="字大小" v={s.size ?? 88} min={16} max={400} base={undefined} on={(v) => look({ size: v })} />
+        <Num label="字距" v={Math.round((s.spacing ?? 0) * 100)} min={-20} max={40} unit="%" base={0} on={(v) => look({ spacing: v / 100 })} />
+        <Num label="最宽" v={s.maxWidth ?? 860} min={200} max={p.width} on={(v) => look({ maxWidth: v })} />
+        <Num label="上下" v={Math.round((all ? undefined : c.y) ?? s.y ?? 0)} min={-p.height / 2} max={p.height / 2} on={(v) => look({ y: v })} />
+        {!all && <Num label="左右" v={c.x ?? 0} min={-p.width / 2} max={p.width / 2} base={0} on={(v) => set({ x: v })} />}
+        <div className="hues">
+          <Hue label="字" v={s.color ?? '#FFFFFF'} on={(color) => look({ color })} />
+          <Hue label="高亮" v={s.hlColor ?? '#B4E600'} on={(hlColor) => look({ hlColor })} />
+          <Hue label="英文" v={s.subColor ?? '#FFFFFF'} on={(subColor) => look({ subColor })} />
+        </div>
+        <Num label="高亮放大" v={Math.round((s.hlScale ?? 1) * 100)} min={80} max={200} unit="%" base={100} on={(v) => look({ hlScale: v / 100 })} />
+        {(c.sub || all) && (
+          <>
+            <Num label="英文大小" v={s.subSize ?? 40} min={12} max={160} on={(v) => look({ subSize: v })} />
+            <Num label="英文距离" v={s.subGap ?? 82} min={20} max={400} on={(v) => look({ subGap: v })} />
+          </>
+        )}
+      </Sec>
+      <Sec title="描边、阴影、底色" shut>
+        <label className="check"><input type="checkbox" checked={!!s.stroke} onChange={(e) => look({ stroke: e.target.checked ? { color: '#000000', width: 6 } : null })} />描边</label>
+        {s.stroke && <><Num label="粗细" v={s.stroke.width} min={1} max={30} on={(width) => look({ stroke: { ...s.stroke!, width } })} /><Hue label="颜色" v={s.stroke.color} on={(color) => look({ stroke: { ...s.stroke!, color } })} /></>}
+        <label className="check"><input type="checkbox" checked={!!s.shadow} onChange={(e) => look({ shadow: e.target.checked ? { color: 'rgba(0,0,0,0.8)', blur: 8, x: 4, y: 4 } : null })} />阴影</label>
+        {s.shadow && <><Num label="模糊" v={s.shadow.blur} min={0} max={60} on={(blur) => look({ shadow: { ...s.shadow!, blur } })} /><Num label="距离" v={s.shadow.y} min={0} max={40} on={(y) => look({ shadow: { ...s.shadow!, y, x: s.shadow!.x ? y : 0 } })} /></>}
+        <label className="check"><input type="checkbox" checked={!!s.box} onChange={(e) => look({ box: e.target.checked ? { color: '#B4E600', padX: 34, padY: 18, radius: 22 } : null })} />底色块</label>
+        {s.box && <><Hue label="颜色" v={s.box.color} on={(color) => look({ box: { ...s.box!, color } })} /><Num label="留边" v={s.box.padX} min={0} max={120} on={(v) => look({ box: { ...s.box!, padX: v, padY: Math.round(v * 0.55) } })} /><Num label="圆角" v={s.box.radius} min={0} max={120} on={(radius) => look({ box: { ...s.box!, radius } })} /></>}
+      </Sec>
+      <Sec title="出现方式">
+        <Pick v={(all ? undefined : c.anim) ?? s.anim ?? 'none'} all={[['none', '直接'], ['fade', '淡入'], ['pop', '弹出'], ['up', '上浮']]} on={(anim) => look({ anim })} />
+        {!all && <Num label="淡出" v={c.fadeOut ?? 0} min={0} max={2} step={0.1} unit="秒" base={0} on={(v) => set({ fadeOut: v || undefined })} />}
+      </Sec>
+    </>
+  )
+}
+
+// ---------- nothing selected ----------
+
+function FilmSettings({ ed, p }: { ed: Editor; p: Project }) {
+  const notes = [...p.notes].sort((a, b) => a.t - b.t)
+  const setNote = (id: string, f: Partial<Project['notes'][number]>) => ed.edit((x) => ({ ...x, notes: x.notes.map((n) => (n.id === id ? { ...n, ...f } : n)) }), `note-${id}`)
+  return (
+    <>
+      <header>
+        <b>{p.name}</b>
+        <small>{p.width}×{p.height}，每秒 {p.fps} 格，{stamp(duration(p), p.fps)}</small>
+      </header>
+      <Sec title="备注" right={<button className="mini" onClick={() => addNote(ed)}>＋ 在播放头加备注</button>}>
+        {notes.map((n) => (
+          <div key={n.id} className={n.done ? 'noteline done' : 'noteline'}>
+            <button className="mini" onClick={() => ed.seek(n.t)}>{stamp(n.t, p.fps)}</button>
+            <textarea data-note={n.id} rows={1 + Math.floor(n.text.length / 18)} value={n.text} placeholder="写要改什么，剪辑师会看到" onChange={(e) => setNote(n.id, { text: e.target.value })} />
+            <button title={n.done ? '改回没做' : '做好了'} onClick={() => setNote(n.id, { done: !n.done })}><Icon n="check" size={13} /></button>
+            <button title="删除备注" onClick={() => ed.edit((x) => ({ ...x, notes: x.notes.filter((o) => o.id !== n.id) }))}><Icon n="x" size={13} /></button>
+          </div>
+        ))}
+        {!notes.length && <p className="tip">看片时按 M 就在那一秒留备注，剪辑师打开项目会看到。</p>}
+      </Sec>
+      <Sec title="声音">
+        <Num label="讲话时音乐降低" v={p.audio.duck} min={0} max={24} step={0.5} unit="dB" base={8} on={(duck) => ed.edit((x) => ({ ...x, audio: { ...x.audio, duck } }), 'duck')} />
+        <Num label="成片响度" v={p.audio.loudness} min={-23} max={-9} step={0.5} unit="LUFS" base={-14} on={(loudness) => ed.edit((x) => ({ ...x, audio: { ...x.audio, loudness } }), 'loud')} />
+      </Sec>
+      <Sec title="快捷键" shut>
+        <dl className="keys">
+          {[['空格', '播放 / 暂停'], ['S 或 ⌘B', '在播放头分割'], ['Q / W', '剪掉播放头左边 / 右边'], ['Delete', '删除选中的'], ['← →', '前后一格（按住 Shift 一秒）'], ['↑ ↓', '跳到上 / 下一个剪接点'], ['⌘Z / ⇧⌘Z', '撤销 / 重做'], ['⌘C ⌘V ⌘D', '复制、粘贴、再来一份'], ['⌘A', '全选'], ['M', '加备注'], ['N', '吸附开关'], ['＋ − / ⇧Z', '时间轴放大缩小 / 全部显示'], ['⌘E', '导出']].map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{v}</dd></div>))}
+        </dl>
+      </Sec>
+    </>
+  )
+}
+
+export function addNote(ed: Editor) {
+  const id = uid('n')
+  ed.player?.pause()
+  ed.select([])
+  ed.edit((x) => ({ ...x, notes: [...x.notes, { id, t: Math.round(ed.time * x.fps) / x.fps, text: '' }] }))
+  setTimeout(() => document.querySelector<HTMLTextAreaElement>(`textarea[data-note="${id}"]`)?.focus(), 40)
+}

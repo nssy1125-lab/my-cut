@@ -1,14 +1,24 @@
 // what the hidden window and the command line call
 import { exportFilm, stills } from '../engine/export'
 import { setFonts, type FontInfo } from '../engine/text'
-import { api, openProject, type ExportOptions } from './api'
+import { duration } from '../shared/model'
+import { api, openProject, type Derived, type ExportOptions, type Project } from './api'
 
 let fonts: Promise<void> | null = null
 export const loadFonts = () => (fonts ??= api<{ fonts: FontInfo[] }>('fonts').then((r) => setFonts(r.fonts)))
 
+/** the picture for the first page: one second in, when the hook is on screen */
+export async function poster(folder: string, p: Project, derived: Record<string, Derived>) {
+  const total = duration(p)
+  if (!total) return
+  const [pic] = await stills(folder, p, derived, [Math.min(1, total / 2)], 360, 'image/jpeg')
+  await api(`poster?p=${encodeURIComponent(folder)}`, { method: 'PUT', body: await (await fetch(pic)).blob() })
+}
+
 export const mycut = {
   async exportFolder(folder: string, o: ExportOptions) {
     const [p] = await Promise.all([openProject(folder), loadFonts()])
+    await poster(folder, p.project, p.derived).catch(() => {})
     let last = -1
     return exportFilm(folder, p.project, p.derived, o, (step, f) => {
       const n = Math.round(f * 100)
@@ -17,6 +27,7 @@ export const mycut = {
   },
   async stillsFolder(folder: string, times: number[]) {
     const [p] = await Promise.all([openProject(folder), loadFonts()])
+    await poster(folder, p.project, p.derived).catch(() => {})
     return stills(folder, p.project, p.derived, times)
   },
 }

@@ -155,7 +155,7 @@ export interface Project {
     /** loudness of the finished film, LUFS */
     loudness: number
   }
-  /** notes on the timeline, from Nicholas or the editor */
+  /** notes on the timeline, from whoever reviews the film */
   notes: { id: string; t: number; text: string; done?: boolean }[]
 }
 
@@ -456,7 +456,7 @@ export function move(p: Project, id: string, start: number, trackId?: string): P
       ...p,
       notes: p.notes.map((n) => ({ ...n, t: q(p, n.t + shift(n.t)) })),
       tracks: p.tracks.map((tr) =>
-        tr.locked || tr.music ? tr : tr.main ? { ...tr, clips: order.map((c) => ({ ...c, start: at.get(c.id)! })) } : { ...tr, clips: sorted(tr.clips.map((c) => ({ ...c, start: q(p, Math.max(0, c.start + shift(c.start))) }))) },
+        tr.locked || tr.music ? tr : tr.main ? { ...tr, clips: order.map((c) => ({ ...c, start: at.get(c.id)! })) } : { ...tr, clips: noOverlap(p, tr.clips.map((c) => ({ ...c, start: q(p, Math.max(0, c.start + shift(c.start))) }))) },
       ),
     }
   }
@@ -624,14 +624,39 @@ export function wordCuts(all: SpokenWord[], picked: Set<number>): [number, numbe
   return out
 }
 
-/** pauses longer than `over` seconds, shortened to `keep` */
-export function pauseCuts(all: SpokenWord[], over = 0.35, keep = 0.12): [number, number][] {
-  const out: [number, number][] = []
-  for (let i = 1; i < all.length; i++) {
-    const gap = all[i].ts - all[i - 1].te
-    if (gap > over && gap < 30) out.push([all[i - 1].te + keep / 2, all[i].ts - keep / 2])
+/**
+ * Pauses longer than `over` seconds, shortened to `keep`: between words, and the silence
+ * before the first and after the last. Only inside main clips somebody speaks in; a clip
+ * without speech (a screen recording, a muted cutaway) is never a pause.
+ */
+export function pauseCuts(p: Project, all: SpokenWord[], over = 0.35, keep = 0.12): [number, number][] {
+  const main = p.tracks.find((t) => t.main)
+  if (!main) return []
+  const film = main.clips.reduce((n, c) => Math.max(n, end(c)), 0)
+  const quiet: [number, number][] = []
+  const add = (a: number, b: number) => {
+    const last = quiet.at(-1)
+    if (b <= a) return
+    if (last && a - last[1] < EPS) last[1] = b
+    else quiet.push([a, b])
   }
-  return out
+  for (const c of sorted(main.clips)) {
+    const said = all.filter((w) => w.clip === c.id)
+    if (!said.length) continue
+    let t = c.start
+    for (const w of said) {
+      add(t, w.ts)
+      t = Math.max(t, w.te)
+    }
+    add(t, end(c))
+  }
+  return quiet.flatMap(([a, b]): [number, number][] => {
+    if (b - a <= over) return []
+    // the first word keeps a breath, the last one its tail
+    const from = a < EPS ? a : a + (b > film - EPS ? Math.max(keep, 0.25) : keep / 2)
+    const to = b > film - EPS ? b : b - keep / 2
+    return to - from > 1 / p.fps ? [[from, to]] : []
+  })
 }
 
 const cjk = /[㐀-鿿豈-﫿぀-ヿ]/
@@ -649,19 +674,66 @@ export function joinWords(words: { w: string }[]): string {
   return s
 }
 
-/** captions from what is said: short lines, broken at pauses and punctuation */
+const zh = new Intl.Segmenter('zh', { granularity: 'word' })
+/** a line must not begin with these, nor end with those */
+const leans = /^[的地得了着过吧吗呢啊呀嘛么们步个次点种号月年日秒]|^(出来|起来|下来|出去|里面|之后|以后|的话)/
+const hangs = /(把|在|跟|和|用|给|让|被|要|去|到|从|对|的|是|这个|那个|一个|第[一二三四五六七八九十\d]+|我们?|你们?|[他她它]们?|你看|如果你?|有|上|可以|直接|现在|想要|更|然后|就|不|很|最)$/
+const starts = /^(如果|然后|但是|所以|因为|而且|或者|还有|接着|最后|现在|只要|其实|比如|就是|你可以|我们|你就|我把|第[一二三四五六七八九十\d])/
+
+/** one breath of speech into lines of at most `max`, never inside a word, as even as the speech allows */
+function breakLine(l: SpokenWord[], max: number): SpokenWord[][] {
+  const n = l.length
+  const bare = (a: number, b: number) => joinWords(l.slice(a, b)).replace(/[，。、；：,;:.]+$/u, '')
+  if (units(bare(0, n)) <= max) return [l]
+  const whole = new Set([...zh.segment(l.map((w) => w.w.trim()).join(''))].map((s) => s.index))
+  const edge: boolean[] = []
+  let at = 0
+  for (const w of l) {
+    edge.push(whole.has(at))
+    at += w.w.trim().length
+  }
+  const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }]
+  for (let b = 1; b <= n; b++) {
+    best[b] = { cost: Infinity, from: b - 1 }
+    for (let a = b - 1; a >= 0; a--) {
+      const text = bare(a, b)
+      const u = units(text)
+      if (u > max && a < b - 1) break
+      let cost = best[a].cost + 4 + ((max - u) / max) ** 2 * 8 + (u < 2.5 ? 12 : 0)
+      if (b < n) {
+        const next = joinWords(l.slice(b, b + 3))
+        if (!edge[b]) cost += 40
+        if (leans.test(next)) cost += 10
+        if (hangs.test(text)) cost += 9
+        if (starts.test(next)) cost -= 7
+        cost -= Math.min(4, Math.max(0, l[b].ts - l[b - 1].te) * 20)
+      }
+      if (cost < best[b].cost) best[b] = { cost, from: a }
+    }
+  }
+  const out: SpokenWord[][] = []
+  for (let b = n; b > 0; b = best[b].from) out.unshift(l.slice(best[b].from, b))
+  return out
+}
+
+/** captions from what is said: short lines, broken at punctuation, pauses and between words */
 export function captionsFromWords(p: Project, all: SpokenWord[], maxUnits = 9): TextClip[] {
-  const lines: SpokenWord[][] = []
+  const breaths: SpokenWord[][] = []
   let cur: SpokenWord[] = []
   for (const w of all) {
     const last = cur.at(-1)
-    if (last && (w.ts - last.te > 0.3 || breakAfter.test(last.w.trim()) || units(joinWords([...cur, w]).replace(/[，。、,.]$/, '')) > maxUnits)) {
-      lines.push(cur)
-      cur = []
+    if (last) {
+      const gap = w.ts - last.te
+      const short = units(joinWords(cur)) < 2.5
+      if (breakAfter.test(last.w.trim()) || gap > (short ? 0.45 : 0.3)) {
+        breaths.push(cur)
+        cur = []
+      }
     }
     cur.push(w)
   }
-  if (cur.length) lines.push(cur)
+  if (cur.length) breaths.push(cur)
+  const lines = breaths.flatMap((l) => breakLine(l, maxUnits))
   const film = duration(p)
   return lines.flatMap((l, i): TextClip[] => {
     const text = joinWords(l).replace(/[，。、；：,;:]+$/u, '').trim()

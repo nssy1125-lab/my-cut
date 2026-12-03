@@ -111,7 +111,7 @@ export async function exportFilm(folder: string, p: Project, derived: Record<str
 }
 
 /** single frames as PNG, for the command line */
-export async function stills(folder: string, p: Project, derived: Record<string, Derived>, times: number[], width = 540): Promise<string[]> {
+export async function stills(folder: string, p: Project, derived: Record<string, Derived>, times: number[], width = 540, type = 'image/png'): Promise<string[]> {
   const media = new Media(folder, new OfflineAudioContext(2, 48000, 48000))
   media.derived = derived
   await media.prepare(p)
@@ -129,7 +129,7 @@ export async function stills(folder: string, p: Project, derived: Record<string,
       const g = small.getContext('2d')!
       g.imageSmoothingQuality = 'high'
       g.drawImage(canvas, 0, 0, small.width, small.height)
-      out.push(small.toDataURL('image/png'))
+      out.push(small.toDataURL(type, 0.85))
     })
   }
   gl.dispose()

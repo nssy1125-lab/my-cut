@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as model from './shared/model'
-import { assetFor, ensure, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
+import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
 import { config, create, list, projectDir, read, Refused, saveConfig, update, write } from './server/store'
 import type { Asset, Project, Word } from './shared/model'
 
@@ -37,6 +37,9 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 
 出片
   mycut export <项目> [--name 名字] [--nobgm] [--share] [--srt]   → <项目>/out/<名字>_v1.mp4、_v2 …
+
+整理
+  mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
 
 设定
   mycut config [--root 文件夹] [--library 名字=文件夹=music|sfx|video]… [--fonts 文件夹]…
@@ -237,7 +240,7 @@ const commands: Record<string, () => Promise<void>> = {
     const dir = dirOf(rest[1])
     let n = 0
     const r = await edit(dir, async (p) => {
-      const cuts = model.pauseCuts(model.spoken(p, wordsOf(await derivedOf(dir, p))), num(flag('over'), 0.35), num(flag('keep'), 0.12))
+      const cuts = model.pauseCuts(p, model.spoken(p, wordsOf(await derivedOf(dir, p))), num(flag('over'), 0.35), num(flag('keep'), 0.12))
       n = cuts.length
       return model.cutRanges(p, cuts)
     })
@@ -303,6 +306,13 @@ const commands: Record<string, () => Promise<void>> = {
     })
     for (const f of r.files) say(`${f.what}  ${f.path}  ${(f.bytes / 1e6).toFixed(1)} MB${f.lufs === undefined ? '' : `  ${f.lufs} LUFS  最高 ${f.peak} dB`}`)
     for (const w of r.warnings) say(`⚠ ${w}`)
+  },
+  async clean() {
+    const dir = dirOf(rest[1])
+    const { project: p } = await read(dir)
+    const gone = Object.values(p.assets).filter((a) => !existsSync(sourceOf(dir, a)))
+    if (gone.length) fail(`这些原文件找不到，清掉就救不回来了：${gone.map((a) => a.name).join('、')}`)
+    say(`清出 ${((await clean(dir)) / 1e9).toFixed(2)} GB`)
   },
   async config() {
     const patch: Parameters<typeof saveConfig>[0] = {}

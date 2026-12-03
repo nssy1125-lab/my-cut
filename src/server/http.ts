@@ -3,7 +3,7 @@
 // a library folder or the font folders.
 
 import { createReadStream, createWriteStream, existsSync, watch, type FSWatcher } from 'node:fs'
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { mkdir, readdir, rename, stat, unlink } from 'node:fs/promises'
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -272,6 +272,16 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         if (!inside(path.resolve(config().root), f) || !existsSync(f)) throw new Refused('没有这个文件', 404)
         if (process.platform === 'darwin') execFile('/usr/bin/open', ['-R', f])
         else if (process.platform === 'win32') execFile('explorer', [`/select,${f}`])
+        return json({ ok: true })
+      }
+      case 'PUT poster': {
+        // the picture on the first page
+        const d = dir()
+        await read(d)
+        await mkdir(path.join(d, '.cut'), { recursive: true })
+        const f = path.join(d, '.cut', 'poster.jpg')
+        await pipeline(req, createWriteStream(`${f}.tmp`))
+        await rename(`${f}.tmp`, f)
         return json({ ok: true })
       }
       case 'GET stretch': {
