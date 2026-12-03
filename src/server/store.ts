@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { check, duration, newProject, type Project } from '../shared/model'
+import { allStyles, check, duration, newProject, type Project } from '../shared/model'
 
 export const FILE = 'cut.json'
 
@@ -143,7 +143,8 @@ export async function create(name: string, o: { width?: number; height?: number;
   const dir = projectDir(clean)
   if (existsSync(path.join(dir, FILE))) throw new Refused(`已经有「${clean}」这个项目了`, 409)
   const p = newProject(name.trim() || clean, o)
-  await write(dir, { ...p, styles: { ...p.styles, ...config().styles } }, null)
+  // what was not chosen in the settings follows the caption that was
+  await write(dir, { ...p, styles: allStyles({ styles: { title: p.styles.title, label: p.styles.label, ...config().styles } }) }, null)
   return dir
 }
 

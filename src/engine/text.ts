@@ -11,6 +11,8 @@ export interface TextImage {
   /** the main text's own size, for the selection box */
   w: number
   h: number
+  /** what is written, measured from the anchor: left, top, right, bottom */
+  ink: [number, number, number, number][]
 }
 
 const family = (f: string) =>
@@ -83,11 +85,13 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
   const gap = s.subGap ?? 82
   const below = sub ? Math.max(0, h / 2 - lineH / 2 + gap + subSize - h / 2) : 0
   const W = Math.ceil(Math.max(w, subW) + pad * 2)
-  const H = Math.ceil(h + below + pad * 2)
+  // a negative gap puts the small line above
+  const above = sub ? Math.max(0, subSize - (h - lineH / 2 + gap)) : 0
+  const H = Math.ceil(h + above + below + pad * 2)
   const canvas = new OffscreenCanvas(W, H)
   const g = canvas.getContext('2d')!
   const ax = W / 2
-  const ay = pad + h / 2
+  const ay = pad + above + h / 2
   g.lineJoin = 'round'
   g.textBaseline = 'alphabetic'
   const shadow = (on: boolean) => {
@@ -107,6 +111,9 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
   g.font = fontOf(s, size)
   const ref = g.measureText('国')
   const drop = (ref.actualBoundingBoxAscent - ref.actualBoundingBoxDescent) / 2
+  // where the strokes really are: latin letters do not reach as low as Chinese ones
+  let top = Infinity
+  let low = -Infinity
   for (const pass of s.stroke?.width ? ['stroke', 'fill'] : ['fill'])
     lines.forEach((l, i) => {
       const cy = ay - h / 2 + lineH * (i + 0.5)
@@ -114,6 +121,9 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
       for (const r of l.runs) {
         g.font = fontOf(s, r.size)
         g.letterSpacing = `${(s.spacing ?? 0) * r.size}px`
+        const m = g.measureText(r.text)
+        top = Math.min(top, cy + drop - m.actualBoundingBoxAscent - ay)
+        low = Math.max(low, cy + drop + m.actualBoundingBoxDescent - ay)
         shadow(!box && (pass === 'stroke' || !s.stroke?.width))
         if (pass === 'stroke') {
           g.strokeStyle = s.stroke!.color
@@ -121,7 +131,7 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
           g.strokeText(r.text, x, cy + drop)
         } else {
           g.fillStyle = r.hl ? (s.hlColor ?? '#B4E600') : (s.color ?? '#FFFFFF')
-          g.fillText(r.text, x, cy + drop)
+          for (let n = 0; n < (box ? 1 : (sh?.times ?? 1)); n++) g.fillText(r.text, x, cy + drop)
         }
         x += r.w
       }
@@ -132,9 +142,14 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
     g.textAlign = 'center'
     shadow(true)
     g.fillStyle = s.subColor ?? '#FFFFFF'
-    g.fillText(sub, ax, ay + h / 2 - lineH / 2 + gap + subSize * 0.35)
+    for (let n = 0; n < (sh?.times ?? 1); n++) g.fillText(sub, ax, ay + h / 2 - lineH / 2 + gap + subSize * 0.35)
   }
-  return { canvas, ax, ay, w, h }
+  const ink: TextImage['ink'] = [box ? [-w / 2 - box.padX, -h / 2 - box.padY, w / 2 + box.padX, h / 2 + box.padY] : [-w / 2, top, w / 2, low]]
+  if (sub) {
+    const base = h / 2 - lineH / 2 + gap + subSize * 0.35
+    ink.push([-subW / 2, base - subSize * 0.8, subW / 2, base + subSize * 0.22])
+  }
+  return { canvas, ax, ay, w, h, ink }
 }
 
 // ---------- font files ----------

@@ -2,10 +2,10 @@
 // sound, this brings the sound to its loudness and writes the files.
 
 import { existsSync } from 'node:fs'
-import { mkdir, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isText, type Project } from '../shared/model'
-import { ffmpeg, probe } from './media'
+import { ffmpeg, measure, probe } from './media'
 import { Refused } from './store'
 
 export interface ExportOptions {
@@ -22,12 +22,6 @@ export interface ExportResult {
 }
 
 const PEAK = -1
-
-async function measure(file: string): Promise<{ lufs: number; peak: number }> {
-  const log = await ffmpeg(['-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'])
-  const sum = log.slice(log.lastIndexOf('Summary:'))
-  return { lufs: Number(sum.match(/I:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70, peak: Number(sum.match(/Peak:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70 }
-}
 
 /** AAC can come out louder than what went in: measure the result, press harder until it fits */
 async function mux(video: string, wav: string, out: string, target: number, vArgs: string[], aRate: string): Promise<{ lufs: number; peak: number }> {
@@ -59,7 +53,7 @@ const srtTime = (t: number) => {
   return `${p(Math.floor(ms / 3_600_000))}:${p(Math.floor(ms / 60_000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`
 }
 export function srt(p: Project): string {
-  const lines = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText).filter((c) => (c.style ?? 'caption') === 'caption')).sort((a, b) => a.start - b.start)
+  const lines = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText).filter((c) => (c.style ?? 'caption').startsWith('caption'))).sort((a, b) => a.start - b.start)
   return lines.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.start + c.dur)}\n${c.text}${c.sub ? `\n${c.sub}` : ''}\n`).join('\n')
 }
 
@@ -96,8 +90,8 @@ export async function finish(dir: string, p: Project, o: ExportOptions, parts: {
       await add(small, `${x.what}（手机版）`, await mux(parts.video, x.wav, small, p.audio.loudness, ['-c:v', 'libx264', '-preset', 'slow', '-b:v', `${bitrate}k`, '-maxrate', `${Math.round(bitrate * 1.35)}k`, '-bufsize', `${bitrate * 2}k`, '-pix_fmt', 'yuv420p'], '160k'))
     }
   }
-  if (o.srt) {
-    const { writeFile } = await import('node:fs/promises')
+  if (o.srt && !srt(p)) warnings.push('没有字幕，所以没有 .srt')
+  else if (o.srt) {
     await writeFile(`${base}.srt`, srt(p))
     files.push({ path: `${base}.srt`, what: '字幕档', bytes: (await stat(`${base}.srt`)).size })
   }

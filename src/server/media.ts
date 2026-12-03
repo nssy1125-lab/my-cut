@@ -105,6 +105,8 @@ export interface Derived {
   /** 100 per second, 0..255 */
   peaks?: number[]
   rms?: number[]
+  /** loudness of the whole sound */
+  lufs?: number
   words?: Word[]
   transcribing?: boolean
   stamp?: string
@@ -154,6 +156,12 @@ async function loudness(flac: string): Promise<{ peaks: number[]; rms: number[] 
     left = b.subarray(whole)
   }
   return { peaks, rms }
+}
+
+export async function measure(file: string): Promise<{ lufs: number; peak: number }> {
+  const log = await ffmpeg(['-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'])
+  const sum = log.slice(log.lastIndexOf('Summary:'))
+  return { lufs: Number(sum.match(/I:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70, peak: Number(sum.match(/Peak:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70 }
 }
 
 const STRIP_H = 72
@@ -232,6 +240,7 @@ async function build(dir: string, p: Project, a: Asset, tell: (d: Derived) => vo
     const flac = await make(`${a.id}.flac`, (f) => ['-i', src, '-vn', '-map', '0:a:0', '-af', 'aresample=48000:async=1:first_pts=0', '-ac', '2', '-sample_fmt', 's16', f])
     d.audio = rel(flac)
     Object.assign(d, await loudness(flac))
+    d.lufs = (await measure(flac)).lufs
   }
   delete d.progress
   d.state = 'ready'
@@ -259,7 +268,13 @@ export async function ensure(dir: string, p: Project, tell: (id: string, d: Deri
     const whole = had?.state === 'ready' && [had.play, had.audio, had.strip?.file].every((f) => !f || existsSync(path.join(dir, f)))
     // the original may be gone or on another disk: what was made from it still plays
     if (whole && (!stamp || had.stamp === stamp)) {
-      out[a.id] = had
+      // made before loudness was measured
+      if (had.audio && had.lufs === undefined) {
+        const { lufs } = await measure(path.join(dir, had.audio)).catch(() => ({ lufs: -70 }))
+        const now = (await readDerived(dir, a.id)) ?? had
+        await saveDerived(dir, a.id, { ...now, lufs })
+        out[a.id] = { ...now, lufs }
+      } else out[a.id] = had
       continue
     }
     if (!stamp) {

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RP, type ReactNode } from 'react'
 import { fileUrl } from '../engine/player'
 import { accepts, detachAudio, joinWords, duration, end, findClip, isMedia, isText, move, nudge, patchClip, remove, speedOf, split, trim, uid, type Asset, type Clip, type Project, type Track } from '../shared/model'
+import { levelOf } from '../shared/level'
 import type { Derived } from './api'
 import { Icon } from './icons'
 import { useEd, type Editor } from './store'
@@ -30,7 +31,7 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 export const stamp = (t: number, fps: number) => `${fmt(t + 1e-6)}.${String(Math.floor(((t + 1e-6) % 1) * fps)).padStart(2, '0')}`
 
 /** thumbnails and waveform, only for the part that is on screen */
-const Inside = memo(function Inside({ folder, c, a, d, pps, w, h, x0, x1, quiet }: { folder: string; c: Clip; a?: Asset; d?: Derived; pps: number; w: number; h: number; x0: number; x1: number; quiet: boolean }) {
+const Inside = memo(function Inside({ folder, c, a, d, pps, w, h, x0, x1, quiet, level }: { level: number; folder: string; c: Clip; a?: Asset; d?: Derived; pps: number; w: number; h: number; x0: number; x1: number; quiet: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [tick, again] = useState(0)
   useLayoutEffect(() => {
@@ -63,7 +64,7 @@ const Inside = memo(function Inside({ folder, c, a, d, pps, w, h, x0, x1, quiet 
         g.fillRect(0, h - tall - 2, cw, tall + 2)
       }
       g.fillStyle = quiet ? 'rgba(255,255,255,0.3)' : pic ? 'rgba(222,255,120,0.95)' : 'rgba(255,255,255,0.78)'
-      const gain = 10 ** ((c.gain ?? 0) / 20)
+      const gain = 10 ** (((c.gain ?? 0) + level) / 20)
       for (let x = Math.floor(x0 / 2) * 2; x < x1; x += 2) {
         const i0 = Math.floor((c.in + (x / pps) * sp) * 100)
         const i1 = Math.max(i0 + 1, Math.floor((c.in + ((x + 2) / pps) * sp) * 100))
@@ -75,7 +76,7 @@ const Inside = memo(function Inside({ folder, c, a, d, pps, w, h, x0, x1, quiet 
         g.fillRect(x - x0, base - v, 1.300, v)
       }
     }
-  }, [c, a, d, pps, w, h, x0, x1, tick, quiet, folder])
+  }, [c, a, d, pps, w, h, x0, x1, tick, quiet, folder, level])
   return <canvas ref={ref} className="inside" style={{ left: x0, width: Math.max(1, x1 - x0), height: h }} />
 })
 
@@ -90,10 +91,12 @@ interface ClipProps {
   vb: number
   sel: boolean
   ghost: number
+  /** dB added by itself */
+  level: number
   onDown: (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r') => void
   onMenu: (e: React.MouseEvent, c: Clip, t: Track) => void
 }
-const ClipView = memo(function ClipView({ folder, c, t, a, d, pps, va, vb, sel, ghost, onDown, onMenu }: ClipProps) {
+const ClipView = memo(function ClipView({ folder, c, t, a, d, pps, va, vb, sel, ghost, level, onDown, onMenu }: ClipProps) {
   const left = c.start * pps
   const w = Math.max(3, c.dur * pps)
   const h = heightOf(t) - 4
@@ -117,7 +120,7 @@ const ClipView = memo(function ClipView({ folder, c, t, a, d, pps, va, vb, sel, 
       onContextMenu={(e) => onMenu(e, c, t)}
       title={isText(c) ? c.text : a?.name}
     >
-      {isMedia(c) && w > 5 && <Inside folder={folder} c={c} a={a} d={d} pps={pps} w={w} h={h} x0={x0} x1={Math.max(x0 + 1, x1)} quiet={!!t.muted} />}
+      {isMedia(c) && w > 5 && <Inside folder={folder} c={c} a={a} d={d} pps={pps} w={w} h={h} x0={x0} x1={Math.max(x0 + 1, x1)} quiet={!!t.muted} level={level} />}
       {w > (isText(c) ? 15 : 26) && (
         <span className="lab">
           {isText(c) ? (
@@ -550,7 +553,7 @@ export function Timeline({ ed }: { ed: Editor }) {
             <div className="lane" style={{ left: HEAD }}>
               {pps > 0 &&
                 t.clips.map((c) => (
-                  <ClipView key={c.id} folder={ed.folder} c={c} t={t} a={isMedia(c) ? p.assets[c.asset] : undefined} d={isMedia(c) ? derived[c.asset] : undefined} pps={pps} va={Math.floor(va / 100) * 100} vb={Math.ceil(vb / 100) * 100} sel={all.has(c.id)} ghost={ghost?.id === c.id ? ghost.dx || 0.01 : 0} onDown={onDown} onMenu={onMenu} />
+                  <ClipView key={c.id} folder={ed.folder} c={c} t={t} a={isMedia(c) ? p.assets[c.asset] : undefined} d={isMedia(c) ? derived[c.asset] : undefined} pps={pps} va={Math.floor(va / 100) * 100} vb={Math.ceil(vb / 100) * 100} sel={all.has(c.id)} level={isMedia(c) && !c.muted ? levelOf(p, t, c.asset, derived[c.asset]) : 0} ghost={ghost?.id === c.id ? ghost.dx || 0.01 : 0} onDown={onDown} onMenu={onMenu} />
                 ))}
               {t.main && !t.clips.length && <div className="hint">把影片拖到这里</div>}
             </div>

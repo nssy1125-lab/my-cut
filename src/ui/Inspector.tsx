@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shared } from './Stage'
-import { CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { covered } from '../engine/safe'
+import { levelOf } from '../shared/level'
 import { api } from './api'
 import { Icon } from './icons'
 import { fixHl } from './Panels'
@@ -82,6 +84,8 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
   const sound = list.some((x) => p.assets[x.clip.asset]?.hasAudio || p.assets[x.clip.asset]?.kind === 'audio')
   const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
   const tone = (f: Color) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, color: { ...o.color, ...f } } : o)), `color${Object.keys(f)}-${ids[0]}`)
+  const derived = useEd(ed, (s) => s.derived)
+  const auto = levelOf(p, list[0].track, c.asset, derived[c.asset])
   const same = p.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((o) => isMedia(o) && o.asset === c.asset && t.kind === 'video')))
   return (
     <>
@@ -117,6 +121,7 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
         <Sec title="声音" right={<button className="mini" onClick={() => set({ muted: !c.muted })}>{c.muted ? '打开' : '静音'}</button>}>
           {c.muted ? <p className="tip">这段是静音的。</p> : (
             <>
+              {auto !== 0 && <p className="tip">已经自动调了 {auto > 0 ? '+' : ''}{auto} dB，下面是再加减。</p>}
               <Num label="音量" v={c.gain ?? 0} min={-40} max={12} step={0.5} unit="dB" base={0} on={(v) => set({ gain: v })} />
               {picture && list.length === 1 && <button className="wide" onClick={() => ed.edit((x) => detachAudio(x, c.id))}>分离声音到音轨</button>}
             </>
@@ -169,6 +174,7 @@ function TextForm({ ed, p, list }: { ed: Editor; p: Project; list: TextClip[] })
     }
   }
   const others = p.tracks.flatMap((t) => t.clips).filter((o) => isText(o) && (o.style ?? CAPTION_STYLE) === style).length
+  const zones = [...new Set(list.slice(0, 30).flatMap((o) => covered(p, o)))]
   const own = list.some((o) => o.over || (style === CAPTION_STYLE && (o.y !== undefined || o.x !== undefined || o.scale !== undefined)))
   return (
     <>
@@ -183,9 +189,15 @@ function TextForm({ ed, p, list }: { ed: Editor; p: Project; list: TextClip[] })
             <button disabled={!marked.trim()} onClick={() => set({ hl: marked.trim() })}>高亮选中的字</button>
             {c.hl && <button onClick={() => set({ hl: undefined })}>取消「{c.hl}」</button>}
           </div>
-          <input placeholder="英文小字（可以不写）" value={c.sub ?? ''} onChange={(e) => set({ sub: e.target.value || undefined })} />
+          <input placeholder={style === 'cta' ? '上面的小字' : '英文小字（可以不写）'} value={c.sub ?? ''} onChange={(e) => set({ sub: e.target.value || undefined })} />
         </Sec>
       )}
+      {zones.length > 0 && <p className="warn">IG / FB 会挡住这条：{zones.join('、')}</p>}
+      <label className="line">样式
+        <select value={style} onChange={(e) => { const to = e.target.value; ed.edit((x) => patchClip({ ...x, styles: { ...x.styles, [to]: allStyles(x)[to] } }, ids, (o) => { if (!isText(o)) return o; const { over: _o, x: _x, y: _y, scale: _s, anim: _a, ...rest } = o; return { ...rest, style: to } })) }}>
+          {Object.keys(allStyles(p)).map((k) => <option key={k} value={k}>{styleName(k)}</option>)}
+        </select>
+      </label>
       {style === CAPTION_STYLE && (
         <div className="scope">
           <Pick v={together ? 'all' : 'one'} all={[['all', `一起改全部字幕（${others}）`], ['one', '只改选中的']]} on={(v) => ed.put({ together: v === 'all' })} />
@@ -258,7 +270,10 @@ function FilmSettings({ ed, p }: { ed: Editor; p: Project }) {
         {!notes.length && <p className="tip">看片时按 M 就在那一秒留备注，剪辑师打开项目会看到。</p>}
       </Sec>
       <Sec title="声音">
-        <Num label="讲话时音乐降低" v={p.audio.duck} min={0} max={24} step={0.5} unit="dB" base={8} on={(duck) => ed.edit((x) => ({ ...x, audio: { ...x.audio, duck } }), 'duck')} />
+        <label className="check"><input type="checkbox" checked={p.audio.voice !== undefined} onChange={(e) => { const voice = e.target.checked ? -14 : undefined; ed.edit((x) => ({ ...x, audio: { ...x.audio, voice } })) }} />讲话自动调到一样大声</label>
+        <label className="check"><input type="checkbox" checked={p.audio.bgm !== undefined} onChange={(e) => { const bgm = e.target.checked ? -19.4 : undefined; ed.edit((x) => ({ ...x, audio: { ...x.audio, bgm }, tracks: x.tracks.map((t) => (t.music && !t.locked ? { ...t, clips: t.clips.map((c) => ({ ...c, gain: bgm === undefined ? -15 : 0 })) } : t)) })) }} />每首音乐自动调到一样大声</label>
+        {p.audio.bgm !== undefined && <Num label="音乐大小" v={p.audio.bgm} min={-40} max={-8} step={0.1} unit="LUFS" base={-19.4} on={(bgm) => ed.edit((x) => ({ ...x, audio: { ...x.audio, bgm } }), 'bgm')} />}
+        <Num label="讲话时音乐降低" v={p.audio.duck} min={0} max={24} step={0.1} unit="dB" base={6.3} on={(duck) => ed.edit((x) => ({ ...x, audio: { ...x.audio, duck } }), 'duck')} />
         <Num label="成片响度" v={p.audio.loudness} min={-23} max={-9} step={0.5} unit="LUFS" base={-14} on={(loudness) => ed.edit((x) => ({ ...x, audio: { ...x.audio, loudness } }), 'loud')} />
       </Sec>
       <Sec title="快捷键" shut>

@@ -118,7 +118,16 @@ export class Player {
   ) {
     this.gl = new Compositor(canvas)
     this.media = new Media(folder, this.ctx)
-    this.out.connect(this.ctx.destination)
+    // the file gets a limiter; here loud peaks are only rounded off
+    const low = this.ctx.createGain()
+    low.gain.value = 1 / 4
+    const round = this.ctx.createWaveShaper()
+    round.curve = Float32Array.from({ length: 8193 }, (_, i) => {
+      const x = (i / 4096 - 1) * 4
+      const a = Math.abs(x)
+      return a < 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28))
+    })
+    this.out.connect(low).connect(round).connect(this.ctx.destination)
     this.p = p
   }
 
@@ -255,9 +264,10 @@ export class Player {
     const here = new Set(visible(p, k0).map((c) => c.id))
     while ([...this.readers].some(([id, r]) => here.has(id) && !r.ready(k0)) && performance.now() < until) await new Promise((r) => setTimeout(r, 8))
     if (my !== this.session || !this.playing) return
-    const duck = duckCurve(p, (a) => this.media.derived[a]?.rms)
+    const heard = (a: string) => this.media.derived[a]
+    const duck = duckCurve(p, heard)
     const at = this.ctx.currentTime + 0.06
-    this.stopSound = schedule(this.ctx, this.out, p, this.media.sound, duck, from, at)
+    this.stopSound = schedule(this.ctx, this.out, p, this.media.sound, heard, duck, from, at)
     this.started = { ctx: at, t: from }
     this.lastK = -1
     const total = duration(p)

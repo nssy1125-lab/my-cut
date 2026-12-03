@@ -69,13 +69,14 @@ function menu() {
   )
 }
 
-async function cli(j: { do: 'export' | 'stills'; folder: string; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+async function cli(j: { do: 'export' | 'stills' | 'covered'; folder: string; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
   let reply: unknown
   try {
     await start(0)
     if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
+    else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)})`) }
     else {
-      const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)})`)
+      const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)}, ${!!j.zones})`)
       const files = pics.map((_, i) => `${j.out}${j.times![i].toFixed(2)}.png`)
       await Promise.all(pics.map((p, i) => writeFile(files[i], Buffer.from(p.split(',')[1], 'base64'))))
       reply = { ok: true, files }

@@ -20,8 +20,8 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
   mycut list                               所有项目
   mycut show <项目>                        轨道和每一段（编号、时间、内容）
   mycut words <项目> [--asset a1]          成片逐字稿（带时间轴秒数）；--asset 看素材原本的逐字稿
-  mycut check <项目>                       检查 cut.json 有没有错
-  mycut snapshot <项目> 1.5 3 8.2 [--out 文件夹]   把那几秒的画面存成 PNG
+  mycut check <项目>                       检查格式，还有文字会不会被 IG / FB 的界面挡住
+  mycut snapshot <项目> 1.5 3 8.2 [--safe] [--out 文件夹]   把那几秒的画面存成 PNG；--safe 用红色标出会被挡住的地方
 
 改（每次都先检查，有错就不存；打开着的窗口会立刻更新）
   mycut new <名字> [--size 1080x1920] [--fps 30]
@@ -48,7 +48,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['speech', 'nobgm', 'share', 'srt', 'json', 'help'])
+const BOOL = new Set(['safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -143,7 +143,13 @@ const commands: Record<string, () => Promise<void>> = {
   async new() {
     const [w, h] = (flag('size') ?? '1080x1920').split('x').map(Number)
     if (!(w > 0 && h > 0)) fail('--size 写成 1080x1920')
-    say(await create(rest[1] ?? '', { width: w, height: h, fps: num(flag('fps'), 30) }))
+    let name = rest[1] ?? ''
+    if (name.includes('/')) {
+      const at = path.resolve(name)
+      if (path.dirname(at) !== path.resolve(config().root)) fail(`项目都放在 ${config().root}，只写名字就好：mycut new ${path.basename(at)}`)
+      name = path.basename(at)
+    }
+    say(await create(name, { width: w, height: h, fps: num(flag('fps'), 30) }))
   },
   async show() {
     const dir = dirOf(rest[1])
@@ -153,7 +159,7 @@ const commands: Record<string, () => Promise<void>> = {
     say('\n素材')
     for (const a of Object.values(p.assets)) {
       const d = await readDerived(dir, a.id)
-      say(`  ${a.id}  ${a.name}  ${a.kind}${a.dur ? ` ${a.dur.toFixed(2)} 秒` : ''}${a.width ? ` ${a.width}x${a.height}` : ''}${a.speech ? ' 讲话' : ''}${a.alpha ? ' 透明' : ''}${d?.words ? ` 有逐字稿(${d.words.length})` : ''}${d?.state === 'ready' ? '' : ' 还没处理'}`)
+      say(`  ${a.id}  ${a.name}  ${a.kind}${a.dur ? ` ${a.dur.toFixed(2)} 秒` : ''}${a.width ? ` ${a.width}x${a.height}` : ''}${a.speech ? ' 讲话' : ''}${a.alpha ? ' 透明' : ''}${d?.words ? ` 有逐字稿(${d.words.length})` : ''}${d?.lufs !== undefined && d.lufs > -60 ? ` ${d.lufs} LUFS` : ''}${d?.state === 'ready' ? '' : ' 还没处理'}`)
     }
     for (const t of [...p.tracks].reverse()) {
       say(`\n轨道 ${t.id}「${t.name}」${t.kind}${t.main ? ' 主轨' : ''}${t.music ? ' 音乐' : ''}${t.muted ? ' 静音' : ''}${t.hidden ? ' 隐藏' : ''}${t.locked ? ' 锁定' : ''}`)
@@ -162,6 +168,7 @@ const commands: Record<string, () => Promise<void>> = {
         say(`  ${sec(c.start)}–${sec(model.end(c))}  ${c.id}  ${what}`)
       }
     }
+    say(`\n声音：讲话${p.audio.voice === undefined ? '照原音量' : `自动对到 ${p.audio.voice}`}，音乐${p.audio.bgm === undefined ? '照原音量' : `自动对到 ${p.audio.bgm}`}，讲话时音乐降 ${p.audio.duck} dB，成片 ${p.audio.loudness} LUFS`)
     for (const n of p.notes) say(`\n备注 ${sec(n.t)}${n.done ? ' ✓' : ''} ${n.text}`)
     const bad = model.check(p)
     if (bad.length) say(`\n⚠ ${bad.join('\n⚠ ')}`)
@@ -192,8 +199,13 @@ const commands: Record<string, () => Promise<void>> = {
     line(all.map((w) => ({ w: w.w, a: w.ts, b: w.te })))
   },
   async check() {
-    const bad = model.check((await read(dirOf(rest[1]))).project)
-    say(bad.length ? bad.map((b) => `- ${b}`).join('\n') : '没有问题')
+    const dir = dirOf(rest[1])
+    const { project } = await read(dir)
+    const bad = model.check(project)
+    if (bad.length) return say(bad.map((b) => `- ${b}`).join('\n'))
+    await derivedOf(dir, project)
+    const { texts } = await app<{ texts: string[] }>({ do: 'covered', folder: path.relative(config().root, dir) })
+    say(['格式没有问题', ...(texts.length ? texts.map((t) => `⚠ ${t}`) : [model.safeZones(project).length ? '文字都在安全区里' : '不是 9:16，没有检查安全区'])].join('\n'))
     if (bad.length) process.exitCode = 1
   },
   async import() {
@@ -290,7 +302,7 @@ const commands: Record<string, () => Promise<void>> = {
     const out = path.resolve(flag('out') ?? path.join(dir, '.cut', 'snapshots'))
     const { mkdir } = await import('node:fs/promises')
     await mkdir(out, { recursive: true })
-    const r = await app<{ files: string[] }>({ do: 'stills', folder: path.relative(config().root, dir), times, out: `${out}/` })
+    const r = await app<{ files: string[] }>({ do: 'stills', folder: path.relative(config().root, dir), times, out: `${out}/`, zones: !!flag('safe') })
     for (const f of r.files) say(f)
   },
   async export() {

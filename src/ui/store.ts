@@ -3,7 +3,7 @@
 
 import { useRef, useSyncExternalStore } from 'react'
 import { Player } from '../engine/player'
-import { accepts, CAPTION_STYLE, duration, end, findClip, insert, isMedia, isText, MIN_FRAMES, q as whole, uid, type Asset, type Clip, type MediaClip, type Project, type TextClip, type Track } from '../shared/model'
+import { allStyles, ON_WHITE, accepts, CAPTION_STYLE, duration, end, findClip, insert, isMedia, isText, MIN_FRAMES, q as whole, uid, type Asset, type Clip, type MediaClip, type Project, type TextClip, type Track } from '../shared/model'
 import { api, ApiError, CLIENT, openProject, q, type Derived, type Imported, type Opened } from './api'
 import { loadFonts, poster } from './render'
 
@@ -291,7 +291,7 @@ export class Editor {
     const c: MediaClip = { id: uid(), type: 'media', asset: a.id, start, in: 0, dur: a.kind === 'image' ? 3 : Math.max(MIN_FRAMES / p.fps, Math.floor(a.dur * p.fps + 1e-3) / p.fps) }
     if (a.kind === 'audio') {
       if (t?.music) {
-        Object.assign(c, { gain: -15, fadeIn: 0.6, fadeOut: 2 })
+        Object.assign(c, { gain: p.audio.bgm === undefined ? -15 : 0, fadeIn: 0.6, fadeOut: 2 })
         if (film > start + 0.5) c.dur = Math.min(c.dur, whole(p, film - start))
       } else c.gain = a.speech ? 0 : -8
     } else if (t && !t.main) {
@@ -317,12 +317,12 @@ export class Editor {
     this.edit((x) => insert(x, t.id, c))
     this.select([c.id])
   }
-  addText(style: string, text: string) {
+  addText(style: string, text: string, sub?: string) {
     const p = this.state.p
-    const t = p.tracks.find((x) => x.kind === 'text' && !x.locked && (style === CAPTION_STYLE ? x.id === 'captions' : x.id !== 'captions')) ?? p.tracks.find((x) => x.kind === 'text' && !x.locked)
+    const t = p.tracks.find((x) => x.kind === 'text' && !x.locked && (style.startsWith(CAPTION_STYLE) ? x.id === 'captions' : x.id !== 'captions')) ?? p.tracks.find((x) => x.kind === 'text' && !x.locked)
     if (!t) return this.toast('文字轨道都锁定了', true)
-    const c: TextClip = { id: uid(), type: 'text', text, start: whole(p, this.time), dur: 2, style }
-    this.edit((x) => insert(x, t.id, c))
+    const c: TextClip = { id: uid(), type: 'text', text, ...(sub ? { sub } : {}), start: whole(p, this.time), dur: 2, style }
+    this.edit((x) => insert({ ...x, styles: { ...x.styles, [style]: allStyles(x)[style] } }, t.id, c))
     this.select([c.id])
   }
   copy() {
@@ -353,7 +353,7 @@ export class Editor {
 
 export const clipsOf = (p: Project, ids: string[]): Clip[] => ids.map((id) => findClip(p, id)?.clip).filter((c) => !!c)
 export const captionTrack = (p: Project) => p.tracks.find((t) => t.kind === 'text' && t.id === 'captions') ?? p.tracks.find((t) => t.kind === 'text')
-export const styleName = (s: string) => ({ caption: '字幕', title: '大字', label: '标签' })[s] ?? s
+export const styleName = (s: string) => ({ caption: '字幕', [ON_WHITE]: '白底字幕', title: '大字', label: '标签', cta: '结尾关键字' })[s] ?? s
 export { duration, end, isMedia, isText }
 
 const same = (a: unknown, b: unknown) => {

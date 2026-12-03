@@ -83,7 +83,8 @@ export interface TextStyle {
   align?: 'left' | 'center' | 'right'
   maxWidth?: number
   stroke?: { color: string; width: number } | null
-  shadow?: { color: string; blur: number; x: number; y: number } | null
+  /** times: drawn this often on top of itself, for a glow that covers */
+  shadow?: { color: string; blur: number; x: number; y: number; times?: number } | null
   box?: { color: string; padX: number; padY: number; radius: number } | null
   /** the highlighted words */
   hlColor?: string
@@ -154,6 +155,10 @@ export interface Project {
     duck: number
     /** loudness of the finished film, LUFS */
     loudness: number
+    /** talking is brought to this loudness first (LUFS); without it clips play as recorded */
+    voice?: number
+    /** the same for music, before it drops under speech */
+    bgm?: number
   }
   /** notes on the timeline, from whoever reviews the film */
   notes: { id: string; t: number; text: string; done?: boolean }[]
@@ -172,6 +177,8 @@ export const speedOf = (c: Clip) => (isMedia(c) ? (c.speed ?? 1) : 1)
 const EPS = 1e-4
 
 export const CAPTION_STYLE = 'caption'
+/** captions over a white screen recording */
+export const ON_WHITE = 'caption-on-white'
 
 export const DEFAULT_STYLES: Project['styles'] = {
   caption: {
@@ -222,6 +229,32 @@ export const DEFAULT_STYLES: Project['styles'] = {
   },
 }
 
+/** the project's styles plus the ones it has not got yet, made from its caption */
+export function allStyles(p: Pick<Project, 'styles'>): Project['styles'] {
+  const cap = p.styles.caption ?? DEFAULT_STYLES.caption
+  return {
+    ...DEFAULT_STYLES,
+    [ON_WHITE]: { ...cap, color: '#111111', hlColor: '#6E8F00', subColor: '#111111', shadow: { color: 'rgba(255,255,255,0.95)', blur: 10, x: 0, y: 0, times: 3 } },
+    cta: { font: cap.font, size: 214, weight: cap.weight, color: '#B4E600', spacing: -0.04, maxWidth: 700, stroke: { color: '#B4E600', width: 1.5 }, shadow: { color: 'rgba(0,0,0,0.8)', blur: 7, x: 4, y: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: cap.font, subSize: 56, subColor: '#FFFFFF', subGap: -147, y: 405, anim: 'none' },
+    ...p.styles,
+  }
+}
+
+/** what Instagram and Facebook put over a 9:16 film, in project pixels */
+export function safeZones(p: Pick<Project, 'width' | 'height'>): { name: string; l: number; t: number; r: number; b: number }[] {
+  if (Math.abs(p.width / p.height - 9 / 16) > 0.01) return []
+  const k = p.width / 1080
+  return (
+    [
+      ['顶部标题栏', 0, 0, 1080, 290],
+      ['底部帐号和文案', 0, 1450, 1080, 1920],
+      ['左边（长屏手机会裁掉）', 0, 0, 70, 1920],
+      ['右边（长屏手机会裁掉）', 1010, 0, 1080, 1920],
+      ['右边的按钮', 900, 930, 1010, 1450],
+    ] as const
+  ).map(([name, l, t, r, b]) => ({ name, l: l * k, t: t * k, r: r * k, b: b * k }))
+}
+
 export function newProject(name: string, o: { width?: number; height?: number; fps?: number } = {}): Project {
   return {
     app: 'my-cut',
@@ -240,8 +273,8 @@ export function newProject(name: string, o: { width?: number; height?: number; f
       { id: 'sfx', name: '音效', kind: 'audio', clips: [] },
       { id: 'music', name: '音乐', kind: 'audio', music: true, clips: [] },
     ],
-    styles: structuredClone(DEFAULT_STYLES),
-    audio: { duck: 8, loudness: -14 },
+    styles: allStyles({ styles: structuredClone(DEFAULT_STYLES) }),
+    audio: { duck: 6.3, loudness: -14, voice: -14, bgm: -19.4 },
     notes: [],
   }
 }

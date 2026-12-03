@@ -4,12 +4,13 @@
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, getFirstEncodableVideoCodec } from 'mediabunny'
 import type { Derived } from '../server/media'
 import type { ExportOptions, ExportResult } from '../server/finish'
-import { duration, frame, isMedia, type MediaClip, type Project } from '../shared/model'
+import { duration, frame, isMedia, safeZones, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule, wav } from './audio'
 import { forgetTexts, layers, visible } from './compose'
 import { Reader } from './frames'
 import { Compositor } from './gl'
 import { Media, pictureOf } from './player'
+import { coveredTexts } from './safe'
 
 const send = async (url: string, method: string, b: BodyInit) => {
   const r = await fetch(url, { method, headers: { 'x-mycut': '1' }, body: b })
@@ -54,7 +55,8 @@ export async function film(p: Project, media: Media, gl: Compositor, k0: number,
 export async function mix(p: Project, media: Media, noMusic: boolean): Promise<Blob> {
   const len = Math.round(duration(p) * 48000)
   const ctx = new OfflineAudioContext(2, len, 48000)
-  schedule(ctx, ctx.destination, p, media.sound, duckCurve(p, (a) => media.derived[a]?.rms), 0, 0, { noMusic })
+  const heard = (a: string) => media.derived[a]
+  schedule(ctx, ctx.destination, p, media.sound, heard, duckCurve(p, heard), 0, 0, { noMusic })
   return wav(await ctx.startRendering())
 }
 
@@ -107,11 +109,13 @@ export async function exportFilm(folder: string, p: Project, derived: Record<str
   await send(`${at}&what=mix.wav`, 'PUT', await mix(p, media, false))
   if (o.nobgm) await send(`${at}&what=nobgm.wav`, 'PUT', await mix(p, media, true))
   say('合成', 0.75)
-  return send(`/api/export?p=${encodeURIComponent(folder)}`, 'POST', JSON.stringify({ job, options: o, project: p }))
+  const done: ExportResult = await send(`/api/export?p=${encodeURIComponent(folder)}`, 'POST', JSON.stringify({ job, options: o, project: p }))
+  const hid = await coveredTexts(p)
+  return { ...done, warnings: [...done.warnings, ...hid.slice(0, 6), ...(hid.length > 6 ? [`还有 ${hid.length - 6} 条文字也会被挡住`] : [])] }
 }
 
 /** single frames as PNG, for the command line */
-export async function stills(folder: string, p: Project, derived: Record<string, Derived>, times: number[], width = 540, type = 'image/png'): Promise<string[]> {
+export async function stills(folder: string, p: Project, derived: Record<string, Derived>, times: number[], width = 540, type = 'image/png', zones = false): Promise<string[]> {
   const media = new Media(folder, new OfflineAudioContext(2, 48000, 48000))
   media.derived = derived
   await media.prepare(p)
@@ -129,6 +133,10 @@ export async function stills(folder: string, p: Project, derived: Record<string,
       const g = small.getContext('2d')!
       g.imageSmoothingQuality = 'high'
       g.drawImage(canvas, 0, 0, small.width, small.height)
+      if (zones) {
+        g.fillStyle = 'rgba(255,40,40,0.22)'
+        for (const z of safeZones(p)) g.fillRect((z.l * small.width) / p.width, (z.t * small.height) / p.height, ((z.r - z.l) * small.width) / p.width, ((z.b - z.t) * small.height) / p.height)
+      }
       out.push(small.toDataURL(type, 0.85))
     })
   }

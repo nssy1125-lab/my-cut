@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RP } from 'react'
 import { placeMedia, placeText, visible } from '../engine/compose'
-import { CAPTION_STYLE, duration, findClip, frame, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
+import { safeZones, CAPTION_STYLE, duration, findClip, frame, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
 import { Icon } from './icons'
 import { useEd, useTime, type Editor } from './store'
 import { stamp } from './Timeline'
@@ -187,7 +187,7 @@ export function Stage({ ed }: { ed: Editor }) {
       <div className="stage-area" ref={wrap} onPointerDown={(e) => e.target === e.currentTarget && ed.select([])}>
         <div className="screen" style={{ width: size.w, height: size.h }} onPointerDown={down} onDoubleClick={dbl}>
           <canvas ref={canvas} />
-          {safe && <Safe />}
+          {safe && <Safe p={p} />}
           {guides.x && <i className="guide v" />}
           {guides.y && <i className="guide h" />}
           {!duration(p) && <div className="blank">把影片拖进来就可以开始</div>}
@@ -208,13 +208,11 @@ export function Stage({ ed }: { ed: Editor }) {
   )
 }
 
-/** what Instagram puts on top of a reel, roughly: name and caption below, buttons on the right, title above */
-function Safe() {
+/** what Instagram and Facebook put on top of a reel */
+function Safe({ p }: { p: Project }) {
   return (
     <div className="safe">
-      <i style={{ left: 0, right: 0, top: 0, height: '13%' }} />
-      <i style={{ left: 0, right: 0, bottom: 0, height: '21%' }} />
-      <i style={{ right: 0, width: '13%', top: '45%', bottom: '21%' }} />
+      {safeZones(p).map((z) => <i key={z.name} title={z.name} style={{ left: `${(z.l / p.width) * 100}%`, top: `${(z.t / p.height) * 100}%`, width: `${((z.r - z.l) / p.width) * 100}%`, height: `${((z.b - z.t) / p.height) * 100}%` }} />)}
     </div>
   )
 }
@@ -240,7 +238,7 @@ function Transport({ ed }: { ed: Editor }) {
         </button>
       </div>
       <div className="right">
-        <button className={safe ? 'on' : ''} title="显示 Instagram 会挡住的地方（不会出现在成片）" onClick={() => ed.put({ safe: !safe })}>
+        <button className={safe ? 'on' : ''} disabled={!safeZones(p).length} title="显示 Instagram / Facebook 会挡住的地方（不会出现在成片）" onClick={() => ed.put({ safe: !safe })}>
           <Icon n="safe" />
         </button>
         <button title="监听音量（不影响成片）" onClick={() => { const v = vol ? 0 : 1; setVol(v); ed.volume = v; ed.player?.setVolume(v) }}>

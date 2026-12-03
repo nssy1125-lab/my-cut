@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { levelOf } from './level'
 import { captionsFromWords, check, cutRange, cutRanges, detachAudio, duration, end, findClip, insert, move, newProject, pauseCuts, remove, setSpeed, split, spoken, trim, wordCuts, type MediaClip, type Project, type TextClip, type Word } from './model'
 
 const clip = (id: string, start: number, dur: number, inn = 0, asset = 'v'): MediaClip => ({ id, type: 'media', asset, start, dur, in: inn })
@@ -210,4 +211,34 @@ it('after a reorder nothing on another track overlaps', () => {
   expect(moved.tracks[0].clips[0].id).toBe('b')
   expect(check(moved)).toEqual([])
   expect(at(moved, 'y')).toEqual([3.8, 0.2])
+})
+
+describe('levels', () => {
+  const p = () => {
+    const x = film()
+    x.assets.v.speech = true
+    return x
+  }
+  const track = (x: Project, id: string) => x.tracks.find((t) => t.id === id)!
+  it('talking and music come to their loudness; sound effects stay as they are', () => {
+    const x = p()
+    expect(levelOf(x, track(x, 'main'), 'v', { lufs: -23.5 })).toBe(9.5)
+    expect(levelOf(x, track(x, 'music'), 'm', { lufs: -7.1 })).toBe(-12.3)
+    expect(levelOf(x, track(x, 'sfx'), 's', { lufs: -20 })).toBe(0)
+    expect(levelOf(x, track(x, 'main'), 'v', undefined)).toBe(0)
+  })
+  it('a song counts by the part that is used, however it is cut up', () => {
+    const x = p()
+    const rms = [...Array(5000).fill(25), ...Array(5000).fill(100)] // 12 dB louder after 50 s
+    const a = levelOf(x, track(x, 'music'), 'm', { lufs: -10, rms })
+    expect(a).toBeGreaterThan(-1)
+    track(x, 'music').clips = [clip('m1', 0, 5, 0, 'm'), clip('m2', 5, 7, 5, 'm')]
+    expect(levelOf(x, track(x, 'music'), 'm', { lufs: -10, rms })).toBe(a)
+  })
+  it('an older project plays as it did', () => {
+    const x = p()
+    x.audio = { duck: 8, loudness: -14 }
+    expect(levelOf(x, track(x, 'main'), 'v', { lufs: -30 })).toBe(0)
+    expect(levelOf(x, track(x, 'music'), 'm', { lufs: -7 })).toBe(0)
+  })
 })

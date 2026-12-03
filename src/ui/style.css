@@ -206,8 +206,8 @@ small.conflict { position: static; transform: none; background: none; padding: 0
 .sec h4 > button:first-child { background: none; padding: 0; font-weight: 600; gap: 7px; }
 .sec > .wide, .sec > .line, .sec > .pick, .sec > input, .sec > .two { margin-top: 8px; }
 .sec > input { width: 100%; }
-.num { display: grid; grid-template-columns: 62px minmax(0, 1fr) 66px; align-items: center; gap: 8px; min-height: 28px; }
-.num.long { grid-template-columns: 98px minmax(0, 1fr) 70px; }
+.num { display: grid; grid-template-columns: 62px minmax(0, 1fr) 80px; align-items: center; gap: 8px; min-height: 28px; }
+.num.long { grid-template-columns: 98px minmax(0, 1fr) 80px; }
 .num > span { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .num label { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--dim); }
 .num label input { width: 100%; padding: 2px 4px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }

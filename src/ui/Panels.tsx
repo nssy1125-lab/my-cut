@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fileUrl } from '../engine/player'
-import { CAPTION_STYLE, captionsFromWords, cutRanges, duration, end, findClip, isMedia, isText, joinWords, patchClip, pauseCuts, remove, spoken, wordCuts, type Asset, type SpokenWord, type TextClip, type Word } from '../shared/model'
+import { allStyles, ON_WHITE, CAPTION_STYLE, captionsFromWords, cutRanges, duration, end, findClip, isMedia, isText, joinWords, patchClip, pauseCuts, remove, spoken, wordCuts, type Asset, type SpokenWord, type TextClip, type Word } from '../shared/model'
 import { api, q, type Derived } from './api'
 import { Icon } from './icons'
 import { captionTrack, styleName, useEd, type Editor } from './store'
@@ -471,9 +471,9 @@ function TextPanel({ ed }: { ed: Editor }) {
     <div className="scroll">
       <p className="tip">点一下，加到播放头的位置。</p>
       <div className="styles">
-        {Object.entries(styles).map(([id, s]) => (
-          <button key={id} onClick={() => ed.addText(id, id === 'title' ? '大字标题' : id === 'label' ? '标签' : '字幕')}>
-            <span style={{ fontFamily: `"${s.font}"`, fontWeight: s.weight, color: s.box ? s.color : s.color, background: s.box?.color, borderRadius: 6, padding: s.box ? '2px 10px' : 0, fontSize: id === 'title' ? 26 : id === 'label' ? 16 : 20 }}>{styleName(id)}</span>
+        {Object.entries(allStyles({ styles })).map(([id, s]) => (
+          <button key={id} onClick={() => id === 'cta' ? ed.addText(id, 'GIF', 'Comment') : ed.addText(id, id === 'title' ? '大字标题' : id === 'label' ? '标签' : '字幕')}>
+            <span style={{ fontFamily: `"${s.font}"`, fontWeight: s.weight, color: s.box ? s.color : s.color, background: s.box?.color ?? (id === ON_WHITE ? '#FFFFFF' : undefined), borderRadius: 6, padding: s.box || id === ON_WHITE ? '2px 10px' : 0, fontSize: id === 'title' ? 26 : id === 'label' ? 16 : 20 }}>{styleName(id)}</span>
           </button>
         ))}
       </div>

@@ -1,5 +1,6 @@
 // what the hidden window and the command line call
 import { exportFilm, stills } from '../engine/export'
+import { coveredTexts } from '../engine/safe'
 import { setFonts, type FontInfo } from '../engine/text'
 import { duration } from '../shared/model'
 import { api, openProject, type Derived, type ExportOptions, type Project } from './api'
@@ -25,9 +26,13 @@ export const mycut = {
       if (n >= last + 5 || n < last) console.log(`@${(last = n)}% ${step}`)
     })
   },
-  async stillsFolder(folder: string, times: number[]) {
+  async stillsFolder(folder: string, times: number[], zones = false) {
     const [p] = await Promise.all([openProject(folder), loadFonts()])
     await poster(folder, p.project, p.derived).catch(() => {})
-    return stills(folder, p.project, p.derived, times)
+    return stills(folder, p.project, p.derived, times, 540, 'image/png', zones)
+  },
+  async coveredFolder(folder: string) {
+    const [p] = await Promise.all([openProject(folder), loadFonts()])
+    return coveredTexts(p.project)
   },
 }

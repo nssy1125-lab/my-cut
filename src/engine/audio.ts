@@ -3,6 +3,7 @@
 // the whole to its loudness.)
 
 import { duration, end, isMedia, speedOf, type MediaClip, type Project, type Track } from '../shared/model'
+import { levelOf, type Heard } from '../shared/level'
 
 /** the prepared sound of an asset at a speed */
 export type Sounds = (asset: string, speed: number) => AudioBuffer | null
@@ -20,15 +21,15 @@ export const DUCK_RATE = 50
  * How far music is down at every 1/50 s, 0..1. It goes down just before somebody
  * speaks, stays down over short pauses, and comes back slowly.
  */
-export function duckCurve(p: Project, rms: (asset: string) => number[] | undefined): Float32Array {
+export function duckCurve(p: Project, heard: (asset: string) => Heard | undefined): Float32Array {
   const n = Math.ceil(duration(p) * DUCK_RATE) + 1
   const speech = new Uint8Array(n)
   for (const { track, clip: c } of audible(p)) {
     const a = p.assets[c.asset]
     if (track.music || !a || !(a.speech || (a.kind === 'video' && track.main))) continue
-    const r = rms(c.asset)
+    const r = heard(c.asset)?.rms
     if (!r) continue
-    const g = db(c.gain ?? 0)
+    const g = db((c.gain ?? 0) + levelOf(p, track, c.asset, heard(c.asset)))
     for (let i = Math.max(0, Math.floor(c.start * DUCK_RATE)); i < Math.min(n, end(c) * DUCK_RATE); i++) {
       const t = c.in + (i / DUCK_RATE - c.start) * speedOf(c)
       if ((r[Math.floor(t * 100)] ?? 0) * g > 6) speech[i] = 1
@@ -52,7 +53,7 @@ export function duckCurve(p: Project, rms: (asset: string) => number[] | undefin
  * Schedule everything from `from` on. `at` is the context time of that moment.
  * Returns a function that stops it all.
  */
-export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sounds: Sounds, duck: Float32Array, from: number, at: number, o: { noMusic?: boolean } = {}): () => void {
+export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sounds: Sounds, heard: (asset: string) => Heard | undefined, duck: Float32Array, from: number, at: number, o: { noMusic?: boolean } = {}): () => void {
   const total = duration(p)
   const playing: AudioBufferSourceNode[] = []
   const music = ctx.createGain()
@@ -78,7 +79,7 @@ export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sou
     const g = ctx.createGain()
     const when = at + (a - from)
     const len = stop - a
-    const level = db(c.gain ?? 0)
+    const level = db((c.gain ?? 0) + levelOf(p, track, c.asset, heard(c.asset)))
     // a few milliseconds at each edge so a cut does not click
     const fin = Math.max(c.fadeIn ?? 0, 0.004)
     const fout = Math.max(c.fadeOut ?? 0, 0.004)
