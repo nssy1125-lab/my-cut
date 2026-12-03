@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RP } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RP, type ReactNode } from 'react'
 import { duration, end, findClip, frame, remove, split, trim, uid, type Project } from '../shared/model'
 import type { ExportResult } from '../server/finish'
 import { exportFilm } from '../engine/export'
@@ -53,6 +53,7 @@ const jump = (ed: Editor, way: 1 | -1) => {
 
 function useKeys(ed: Editor, openExport: () => void) {
   useEffect(() => {
+    if (ed.demo) return
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement
       const typing = el.closest?.('input:not([type=range]):not([type=checkbox]):not([type=color]), textarea, select, [contenteditable]')
@@ -124,7 +125,7 @@ function useKeys(ed: Editor, openExport: () => void) {
 
 const SAVE: Record<string, string> = { saved: '已保存', waiting: '保存中…', saving: '保存中…', failed: '还没存到', conflict: '两边都改了' }
 
-function TopBar({ ed, back, openExport }: { ed: Editor; back: () => void; openExport: () => void }) {
+function TopBar({ ed, back, openExport, openReplay }: { openReplay: () => void; ed: Editor; back: () => void; openExport: () => void }) {
   const [name, saving, err, undo, redo] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError, s.canUndo, s.canRedo] as const)
   return (
     <header className="top">
@@ -138,6 +139,7 @@ function TopBar({ ed, back, openExport }: { ed: Editor; back: () => void; openEx
         <small className={saving} title={err}>{SAVE[saving]}</small>
       </div>
       <div className="side end">
+        <button title="从原片开始，把这支片怎么剪出来的播一遍（拍片用，不会改到项目）" onClick={openReplay}><Icon n="replay" /> 重播剪辑</button>
         <button className="primary" onClick={openExport}><Icon n="out" /> 导出</button>
       </div>
     </header>
@@ -255,7 +257,34 @@ function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
   )
 }
 
-export function EditorPage({ ed, native, back }: { ed: Editor; native: boolean; back: () => void }) {
+function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
+  const [seconds, setSeconds] = useState(30)
+  const [story, setStory] = useState(false)
+  const start = async () => {
+    await ed.flush()
+    location.hash = `#/p/${encodeURIComponent(ed.folder)}?replay=${seconds}${story ? '&story=1' : ''}`
+  }
+  return (
+    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="dialog">
+        <h2>重播剪辑过程</h2>
+        <p className="tip">从原片开始，把剪掉的、字幕、B-roll、特效、声音和调色一步步加上去，最后播成片。这是照现在的时间轴重演的，不会改到项目。</p>
+        <h3>多长（不算最后的成片）</h3>
+        <div className="pick">{[15, 30, 60].map((s) => <button key={s} className={seconds === s ? 'on' : ''} onClick={() => setSeconds(s)}>{s} 秒</button>)}</div>
+        <h3>画面</h3>
+        <div className="pick"><button className={story ? '' : 'on'} onClick={() => setStory(false)}>整个 App</button><button className={story ? 'on' : ''} onClick={() => setStory(true)}>直式（Story）</button></div>
+        <p className="tip">要录下来：先按 ⇧⌘5 开始录屏幕，再按开始。按 Esc 回到项目。</p>
+        <div className="buttons">
+          <button onClick={close}>取消</button>
+          <button className="primary" onClick={() => void start()}>开始</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function EditorPage({ ed, native, back, head, story }: { ed: Editor; native: boolean; back: () => void; head?: ReactNode; story?: boolean }) {
+  const [replaying, setReplaying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const openExport = useCallback(() => setExporting(true), [])
   const [tall, setTall] = useState(() => Math.min(Math.max(200, +(localStorage.getItem('mycut-tall') ?? 350)), 800))
@@ -273,8 +302,8 @@ export function EditorPage({ ed, native, back }: { ed: Editor; native: boolean; 
     window.addEventListener('pointerup', up)
   }
   return (
-    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: `48px minmax(0, 1fr) 6px 38px ${Math.min(tall, window.innerHeight - 330)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
-      <TopBar ed={ed} back={back} openExport={openExport} />
+    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: story ? '236px minmax(0, 1fr) 354px 130px' : `48px minmax(0, 1fr) 6px 38px ${Math.min(tall, window.innerHeight - 330)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+      {head ?? <TopBar ed={ed} back={back} openExport={openExport} openReplay={() => setReplaying(true)} />}
       <div className="middle">
         <Panels ed={ed} native={native} />
         <Stage ed={ed} />
@@ -284,6 +313,7 @@ export function EditorPage({ ed, native, back }: { ed: Editor; native: boolean; 
       <ToolBar ed={ed} />
       <Timeline ed={ed} />
       <Conflict ed={ed} />
+      {replaying && <ReplayDialog ed={ed} close={() => setReplaying(false)} />}
       {exporting && <ExportDialog ed={ed} close={() => setExporting(false)} />}
       <Toasts ed={ed} />
     </div>

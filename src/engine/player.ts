@@ -199,6 +199,11 @@ export class Player {
     }
   }
 
+  /** resolves when no picture is being made */
+  async quiet() {
+    while (this.stillBusy) await new Promise((r) => setTimeout(r, 4))
+  }
+
   private draw(p: Project, k: number, sample: (c: MediaClip) => VideoSample | null) {
     const open: VideoFrame[] = []
     this.gl.draw(

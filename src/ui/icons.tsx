@@ -30,6 +30,7 @@ const P: Record<string, string> = {
   check: 'M5 12.500l4.500 4.500L19 7.500',
   x: 'M6 6l12 12M18 6 6 18',
   dots: 'M6 12h.01M12 12h.01M18 12h.01',
+  replay: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.500h4.500M10.500 9v6l4.500-3z',
   safe: 'M6 3h12v18H6zM6 7h12M6 16h12',
   link: 'M9 12h6M10 8H8a4 4 0 0 0 0 8h2M14 8h2a4 4 0 0 1 0 8h-2',
   first: 'M6 5v14M18 5l-8 7 8 7z',

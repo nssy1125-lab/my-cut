@@ -250,7 +250,7 @@ function WordsPanel({ ed }: { ed: Editor }) {
       if (el === last) return
       last?.classList.remove('now')
       el?.classList.add('now')
-      if (el && ed.state.playing) el.scrollIntoView({ block: 'nearest' })
+      if (el && (ed.state.playing || ed.demo)) el.scrollIntoView({ block: 'nearest' })
       last = el
     }
     go()
@@ -328,7 +328,7 @@ function WordsPanel({ ed }: { ed: Editor }) {
           const rest = pauses.find(([a, b]) => b <= w.ts + 0.001 && a >= (all[i - 1]?.te ?? 0) - 0.001)
           const on = range && i >= range[0] && i <= range[1]
           return (
-            <span key={`${w.clip}-${w.i}`}>
+            <span key={`${w.clip}-${w.i}`} data-clip={w.clip}>
               {rest && (
                 <i className="pause" title="点一下剪掉这个停顿" onClick={() => ed.edit((x) => cutRanges(x, [rest]))}>
                   {(rest[1] - rest[0]).toFixed(1)}s

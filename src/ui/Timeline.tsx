@@ -236,6 +236,10 @@ export function Timeline({ ed }: { ed: Editor }) {
       if (what === 'in') zoom(zoomRef.current * 1.400)
       else if (what === 'out') zoom(zoomRef.current / 1.400)
       else if (what === 'fit') fit()
+      else if (what.startsWith('span:')) {
+        setPps(Math.max(2, (b.clientWidth - HEAD - 24) / Math.max(4, +what.slice(5))))
+        b.scrollLeft = 0
+      }
     }
     window.addEventListener('mycut-zoom', cmd)
     return () => {
@@ -249,7 +253,7 @@ export function Timeline({ ed }: { ed: Editor }) {
     () =>
       ed.subTime(() => {
         const b = box.current
-        if (!b || dragging.current) return
+        if (!b || dragging.current || ed.demo) return
         const x = HEAD + ed.time * zoomRef.current - b.scrollLeft
         if (x > b.clientWidth - 40) b.scrollLeft += ed.state.playing ? x - HEAD - 60 : x - b.clientWidth + 120
         else if (x < HEAD) b.scrollLeft += x - HEAD - 40

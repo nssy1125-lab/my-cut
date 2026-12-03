@@ -56,7 +56,11 @@ export class Editor {
   clipboard: { clip: Clip; track: string; at: number }[] = []
   exportSteps = new Map<string, (step: string, f: number) => void>()
 
-  constructor(folder: string, o: Opened) {
+  /** only for looking at: nothing is saved or taken over from outside */
+  readonly demo: boolean
+
+  constructor(folder: string, o: Opened, demo = false) {
+    this.demo = demo
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
@@ -71,13 +75,13 @@ export class Editor {
     on<{ etag: string }>('file', (d) => void this.outside(d.etag))
     on<{ message: string }>('bad', (d) => this.toast(`cut.json 在外面被改坏了：${d.message}`, true))
     on<{ job: string; step: string; f: number }>('export', (d) => this.exportSteps.get('now')?.(d.step, 0.75 + d.f * 0.25))
-    for (const bad of o.problems.slice(0, 3)) this.toast(bad, true)
+    if (!demo) for (const bad of o.problems.slice(0, 3)) this.toast(bad, true)
     window.addEventListener('beforeunload', this.leaving)
   }
 
-  static async open(folder: string): Promise<Editor> {
+  static async open(folder: string, demo = false): Promise<Editor> {
     const [o] = await Promise.all([openProject(folder), loadFonts()])
-    return new Editor(folder, o)
+    return new Editor(folder, o, demo)
   }
 
   private leaving = (e: BeforeUnloadEvent) => {
@@ -161,6 +165,11 @@ export class Editor {
     this.future = []
     this.show(p)
   }
+  /** put another version on the table without it being a change */
+  pose(p: Project, sel: string[], tab: string) {
+    this.put({ p, sel, tab })
+    this.player?.set(p, this.state.derived)
+  }
   private show(p: Project, dirty = true) {
     const ids = new Set(p.tracks.flatMap((t) => t.clips.map((c) => c.id)))
     this.put({ p, sel: this.state.sel.filter((id) => ids.has(id)), canUndo: this.past.length > 0, canRedo: this.future.length > 0 })
@@ -195,6 +204,7 @@ export class Editor {
 
   // ---------- saving ----------
   private later() {
+    if (this.demo) return
     this.dirty = true
     if (this.state.saving === 'conflict') return
     this.put({ saving: 'waiting' })
@@ -228,6 +238,7 @@ export class Editor {
   }
   /** somebody else (Claude, the command line) saved */
   private async outside(etag: string) {
+    if (this.demo) return
     if (this.busy) await this.busy
     if (etag === this.etag || this.state.saving === 'conflict') return
     const o = await openProject(this.folder).catch(() => null)

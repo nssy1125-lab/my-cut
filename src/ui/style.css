@@ -292,3 +292,29 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .toasts button:hover:not(:disabled) { background: none; }
 @media (max-width: 1240px) { .middle { grid-template-columns: 300px minmax(0, 1fr) 270px; } }
 .clip.k-text .lab { padding: 1px 4px 1px 5px; }
+
+/* ---------- replay ---------- */
+.replay { height: 100%; position: relative; background: #000; }
+.replay-veil { position: absolute; inset: 48px 0 0; z-index: 45; }
+.replay-head { display: flex; align-items: baseline; justify-content: center; gap: 12px; padding: 12px 16px; background: var(--side); border-bottom: 1px solid var(--line); -webkit-app-region: drag; position: relative; }
+.replay-head b { font-size: 16px; }
+.replay-head span { color: var(--key); font-variant-numeric: tabular-nums; font-weight: 600; }
+.replay-head div { position: absolute; right: 12px; top: 9px; display: flex; gap: 6px; -webkit-app-region: no-drag; }
+.replay .clip { animation: lay 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@keyframes lay { from { transform: translateY(-9px) scaleY(1.15); filter: brightness(2.2); } }
+.replay.ph-cut .clip.sel::after { border-color: #ff5a46; background: rgba(255, 70, 50, 0.5); }
+.replay.ph-cut .clip.sel .edge { background: #ff5a46; }
+.replay.story { display: grid; place-items: center; overflow: hidden; }
+.replay.story .editor { width: 720px; height: 1280px; zoom: var(--fit, 1); background: var(--bg); overflow: hidden; }
+.replay.story .middle { grid-template-columns: minmax(0, 1fr); }
+.replay.story :is(.panels, .inspector, .toolbar, .transport, .splitter, .addtrack, .head button) { display: none; }
+.replay.story .replay-head { flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; background: none; border: 0; }
+.replay.story .replay-head b { font-size: 34px; }
+.replay.story .replay-head span { font-size: 24px; }
+.replay-head { z-index: 46; }
+.replay.story .replay-head div { top: 90px; right: 50%; transform: translateX(50%); }
+.replay.story .replay-head button { font-size: 20px; white-space: nowrap; }
+.replay.story .timeline { overflow: hidden; border-block: 1px solid var(--line); }
+.replay.story .head .tname { font-size: 17px; }
+.replay.ph-words .words span:has(.now) ~ span { opacity: 0; }
+.replay.ph-cut .words span[data-clip^='gone-'] b { background: rgba(255, 70, 50, 0.55); color: #fff; text-decoration: line-through; }
