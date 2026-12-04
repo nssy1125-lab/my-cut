@@ -48,12 +48,14 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .home > header button { -webkit-app-region: no-drag; }
 .home > header div { display: flex; gap: 8px; }
 .home h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.02em; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; align-items: end; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; align-items: start; }
 .card { display: block; background: none; padding: 0; text-align: left; white-space: normal; }
 .card:hover:not(:disabled) { background: none; }
-.card .pic { background: var(--lift); border-radius: 10px; overflow: hidden; display: grid; place-items: center; color: var(--dim); margin-bottom: 8px; max-height: 280px; }
-.card .pic img { width: 100%; height: 100%; object-fit: cover; object-position: 0 50%; }
+.card .pic { background: var(--lift); border-radius: 10px; overflow: hidden; display: grid; place-items: center; color: var(--dim); margin-bottom: 8px; width: 100%; aspect-ratio: 9 / 16; max-height: 280px; grid-template: 100% / 100%; }
+.card .pic img { width: 100%; height: 100%; object-fit: cover; }
+.card .pic.wide img { object-fit: contain; }
 .card:hover .pic { outline: 2px solid var(--key); outline-offset: 2px; }
+.card small span { white-space: nowrap; }
 .card b { display: block; font-size: 14px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
 .none { display: grid; place-items: center; gap: 14px; padding: 18vh 0; color: var(--dim); }
 code { background: var(--lift); padding: 2px 6px; border-radius: 4px; -webkit-user-select: text; user-select: text; }

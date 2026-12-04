@@ -53,11 +53,11 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
 function Card({ p, open }: { p: ProjectInfo; open: () => void }) {
   return (
     <button className="card" onClick={open}>
-      <div className="pic" style={{ aspectRatio: p.width && p.height ? `${p.width} / ${p.height}` : '9 / 16' }}>
+      <div className={p.width && p.height && p.width / p.height > 0.7 ? 'pic wide' : 'pic'}>
         {p.poster ? <img src={`${fileUrl(p.folder, '.cut/poster.jpg')}&v=${p.poster}`} alt="" /> : <Icon n="film" size={28} />}
       </div>
       <b>{p.name}</b>
-      <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.lines > 1 ? `${p.lines} 条时间线，` : ''}{p.updated ? ago(p.updated) : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
+      <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.lines > 1 ? `${p.lines} 条时间线，` : ''}{p.updated ? <span>{ago(p.updated)}</span> : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
     </button>
   )
 }
