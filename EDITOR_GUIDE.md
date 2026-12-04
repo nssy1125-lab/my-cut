@@ -109,6 +109,7 @@ export default (p, m, ctx) => {
 | `backdrop` | `contain` 时后面垫什么：`blur`、`black`、`none` |
 | `zoomTo` | 到结尾时慢慢放大到几倍，例如 1.05 |
 | `color` | `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows`（−100 到 100）、`vignette`（0–100） |
+| `beauty` | 脸：`slim` 瘦脸（负数胖脸）、`eyes` 大眼（负数小眼）、`nose` 瘦鼻、`chin` 下巴长短、`mouth` 嘴巴大小（都是 −100 到 100）、`smooth` 磨皮、`white` 美白（0–100）。自然一点：`{ "slim": 25, "eyes": 15, "smooth": 40, "white": 15 }`。同一个人的每一段都要一样；他没说要就不要加 |
 
 **文字片段** `type: "text"`
 

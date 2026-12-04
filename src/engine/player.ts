@@ -6,6 +6,7 @@ import type { Derived } from '../server/media'
 import { duration, frame, isMedia, speedOf, styleOf, isText, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule } from './audio'
 import { forgetTexts, layers, visible, type Picture } from './compose'
+import { faceOf, findFace, loadFinder, pretty } from './face'
 import { Reader, sinkFor, sourceTime } from './frames'
 import { Compositor } from './gl'
 import { loadFont } from './text'
@@ -70,6 +71,7 @@ export class Media {
           const s = styleOf(p, c)
           jobs.push(loadFont(s.font), loadFont(s.subFont))
         } else if (p.assets[c.asset]?.kind === 'image') jobs.push(this.image(c.asset))
+        if (isMedia(c) && pretty(c.beauty)) jobs.push(loadFinder())
         if (isMedia(c) && this.derived[c.asset]?.audio) jobs.push(this.loadSound(c.asset, speedOf(c)))
       }
     await Promise.all(jobs)
@@ -83,6 +85,21 @@ export interface Drawable {
 
 /** VideoSample → something WebGL takes; the frame is closed after drawing */
 export function pictureOf(media: Media, c: MediaClip, p: Project, sample: VideoSample | null, open: VideoFrame[]): Picture | null {
+  const pic = plain(media, c, p, sample, open)
+  return pic && pretty(c.beauty) ? { ...pic, face: faceOf(pic.key) } : pic
+}
+
+/** look for the face of a clip that is made up; before it is drawn, or (`late`) as far as there is time */
+export async function meet(media: Media, c: MediaClip, p: Project, sample: VideoSample | null, late?: () => boolean) {
+  if (!pretty(c.beauty)) return
+  const open: VideoFrame[] = []
+  const pic = plain(media, c, p, sample, open)
+  const job = pic && findFace(pic.src as CanvasImageSource, pic.w, pic.h, pic.key, late)
+  for (const f of open) f.close()
+  await job
+}
+
+function plain(media: Media, c: MediaClip, p: Project, sample: VideoSample | null, open: VideoFrame[]): Picture | null {
   const a = p.assets[c.asset]
   if (a?.kind === 'image') {
     const b = media.images.get(c.asset)
@@ -202,6 +219,7 @@ export class Player {
               }
             }),
         )
+        await Promise.all(visible(p, k).filter(isMedia).map((c) => meet(this.media, c, p, got.get(c.id) ?? null)))
         if (!this.playing) this.draw(p, k, (c) => got.get(c.id) ?? null)
         for (const s of got.values()) s?.close()
       } while (this.stillAgain && !this.playing)
@@ -229,18 +247,21 @@ export class Player {
 
   private tend(k: number) {
     const p = this.p
+    const my = this.session
     const soon = k + Math.round(p.fps * 1.0)
     const keep = new Set<string>()
     for (const t of p.tracks) {
       if (t.kind !== 'video' || t.hidden) continue
       for (const c of t.clips) {
-        if (!isMedia(c) || p.assets[c.asset]?.kind !== 'video') continue
+        if (!isMedia(c)) continue
         const a = frame(p, c.start)
         const b = frame(p, c.start + c.dur)
         if (b <= k || a > soon) continue
+        if (p.assets[c.asset]?.kind === 'image') void meet(this.media, c, p, null)
+        if (p.assets[c.asset]?.kind !== 'video') continue
         keep.add(c.id)
         const u = this.media.url(c.asset)
-        if (!this.readers.has(c.id) && u) this.readers.set(c.id, new Reader(u, p, c, Math.max(a, k)))
+        if (!this.readers.has(c.id) && u) this.readers.set(c.id, new Reader(u, p, c, Math.max(a, k), (s, at) => void meet(this.media, c, p, s, () => my !== this.session || at < this.lastK)))
       }
     }
     for (const [id, r] of this.readers)
@@ -281,6 +302,8 @@ export class Player {
     const until = performance.now() + 1500
     const here = new Set(visible(p, k0).map((c) => c.id))
     while ([...this.readers].some(([id, r]) => here.has(id) && !r.ready(k0)) && performance.now() < until) await new Promise((r) => setTimeout(r, 8))
+    const faces = visible(p, k0).filter(isMedia).map((c) => meet(this.media, c, p, this.readers.get(c.id)?.peek(k0) ?? null))
+    await Promise.race([Promise.all(faces), new Promise((r) => setTimeout(r, 400))])
     if (my !== this.session || !this.playing) return
     const heard = (a: string) => this.media.derived[a]
     const duck = duckCurve(p, heard)

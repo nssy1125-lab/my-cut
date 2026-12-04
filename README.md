@@ -126,6 +126,6 @@ npm run dev
 
 风格 2 的字体是 SIL OFL 1.1，见 [fonts/OFL.txt](styles/style-2/fonts/OFL.txt)。
 
-用到的开源项目各有自己的授权：[Electron](https://github.com/electron/electron) 和 [React](https://github.com/facebook/react)（MIT）、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，没有改动）。ffmpeg 和听写模型由你自己安装，不在这个项目里。
+用到的开源项目各有自己的授权：[Electron](https://github.com/electron/electron) 和 [React](https://github.com/facebook/react)（MIT）、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，没有改动）、[MediaPipe](https://github.com/google-ai-edge/mediapipe) 和它的认脸模型（Apache-2.0，美颜用；它会想把使用统计传给 Google，这里挡掉了）。ffmpeg 和听写模型由你自己安装，不在这个项目里。
 
 MY CUT 是独立的项目，和其他剪辑软件没有关系。

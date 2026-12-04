@@ -9,7 +9,7 @@ import { duckCurve, schedule, wav } from './audio'
 import { forgetTexts, layers, visible } from './compose'
 import { Reader } from './frames'
 import { Compositor } from './gl'
-import { Media, pictureOf } from './player'
+import { Media, meet, pictureOf } from './player'
 import { coveredTexts } from './safe'
 
 const send = async (url: string, method: string, b: BodyInit) => {
@@ -34,10 +34,11 @@ export async function film(p: Project, media: Media, gl: Compositor, k0: number,
         }
       for (const c of now) {
         const u = media.url(c.asset)
-        if (!readers.has(c.id) && u) readers.set(c.id, new Reader(u, p, c, k))
+        if (!readers.has(c.id) && u) readers.set(c.id, new Reader(u, p, c, k, (s) => void meet(media, c, p, s)))
       }
       const got = new Map(await Promise.all(now.map(async (c) => [c.id, (await readers.get(c.id)?.at(k)) ?? null] as const)))
       for (const c of now) if (!got.get(c.id)) throw new Error(`第 ${(k / p.fps).toFixed(2)} 秒读不到「${p.assets[c.asset]?.name}」的画面`)
+      await Promise.all(visible(p, k).filter(isMedia).map((c) => meet(media, c, p, got.get(c.id) ?? null)))
       const open: VideoFrame[] = []
       gl.draw(
         p.width,

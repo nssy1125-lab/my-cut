@@ -17,7 +17,7 @@ import { HOW, MAC, rename, tool, WIN } from './os'
 import { config, create, FILE, inside, list, projectDir, read, Refused, saveConfig, write } from './store'
 
 const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.html': 'text/html; charset=utf-8', '.wasm': 'application/wasm', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.ttf': 'font/ttf', '.otf': 'font/otf',
 }
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|gif|mp3|wav|m4a|aac|flac|ogg|aiff?|png|jpe?g|webp|heic)$/i
@@ -27,6 +27,8 @@ async function sendFile(req: IncomingMessage, res: ServerResponse, file: string,
   if (!s?.isFile()) throw new Refused('没有这个文件', 404)
   const tag = `"${s.size}-${Math.round(s.mtimeMs)}"`
   const head: Record<string, string | number> = { 'content-type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', 'accept-ranges': 'bytes', etag: tag, 'cache-control': cache, 'x-content-type-options': 'nosniff' }
+  // a worker does not follow the rules in index.html: nothing it loads may talk to anyone else (MediaPipe would send statistics)
+  if (file.endsWith('.js')) head['content-security-policy'] = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
   if (req.headers['if-none-match'] === tag) return void res.writeHead(304, head).end()
   const m = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
   let a = 0

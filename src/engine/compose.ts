@@ -1,6 +1,7 @@
 // What is on the picture at one frame, as a list of layers.
 
 import { beats, end, frame, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
+import type { Face } from './face'
 import type { Layer } from './gl'
 import { drawText, type TextImage } from './text'
 
@@ -9,6 +10,7 @@ export interface Picture {
   key: string
   w: number
   h: number
+  face?: Face | null
 }
 
 const texts = new Map<string, TextImage>()
@@ -107,7 +109,7 @@ export function layers(p: Project, k: number, picture: (c: MediaClip) => Picture
         const ratio = pic.w / pic.h / (p.width / p.height)
         out.push({ slot: c.id, layer: { ...pic, x: 0, y: 0, dw: p.width, dh: p.height, crop: ratio > 1 ? [1 / ratio, 1] : [1, ratio], blur: true, opacity: o } })
       }
-      out.push({ slot: c.id, layer: { ...pic, ...q, rot: c.rot, opacity: o, color: c.color } })
+      out.push({ slot: c.id, layer: { ...pic, ...q, rot: c.rot, opacity: o, color: c.color, beauty: c.beauty } })
     }
   }
   return out

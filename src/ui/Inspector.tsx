@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shared } from './Stage'
-import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Beauty, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
 import { covered } from '../engine/safe'
 import { levelOf } from '../shared/level'
 import { api } from './api'
@@ -91,6 +91,17 @@ export function Inspector({ ed }: { ed: Editor }) {
 
 const TONES: [keyof Color, string][] = [['exposure', '曝光'], ['contrast', '对比'], ['saturation', '饱和度'], ['temperature', '色温'], ['tint', '色调'], ['highlights', '高光'], ['shadows', '阴影'], ['vignette', '暗角']]
 
+const FACE: [keyof Beauty, string, string, number][] = [
+  ['slim', '瘦脸', '往左是胖脸', -100],
+  ['eyes', '大眼', '往左是小眼', -100],
+  ['nose', '瘦鼻', '往左是宽鼻', -100],
+  ['chin', '下巴', '往左短，往右长', -100],
+  ['mouth', '嘴巴', '往左小，往右大', -100],
+  ['smooth', '磨皮', '', 0],
+  ['white', '美白', '', 0],
+]
+const NATURAL: Beauty = { slim: 25, eyes: 15, smooth: 40, white: 15 }
+
 function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Track; clip: MediaClip }[] }) {
   const c = list[0].clip
   const ids = list.map((x) => x.clip.id)
@@ -99,6 +110,7 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
   const sound = list.some((x) => p.assets[x.clip.asset]?.hasAudio || p.assets[x.clip.asset]?.kind === 'audio')
   const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
   const tone = (f: Color) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, color: { ...o.color, ...f } } : o)), `color${Object.keys(f)}-${ids[0]}`)
+  const face = (f: Beauty) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, beauty: { ...o.beauty, ...f } } : o)), `beauty${Object.keys(f)}-${ids[0]}`)
   const derived = useEd(ed, (s) => s.derived)
   const auto = levelOf(p, list[0].track, c.asset, derived[c.asset])
   const same = p.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((o) => isMedia(o) && o.asset === c.asset && t.kind === 'video')))
@@ -127,6 +139,18 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
               套用到同一支影片的全部 {same.length} 段
             </button>
           )}
+        </Sec>
+      )],
+      picture && ['美颜', (
+        <Sec title="美颜" right={<button className="mini" onClick={() => set({ beauty: undefined }, 'beauty')}>还原</button>}>
+          <button className="wide" onClick={() => set({ beauty: NATURAL }, 'beauty')}>一键自然</button>
+          {FACE.map(([k, n, tip, min]) => <div key={k} title={tip}><Num label={n} v={c.beauty?.[k] ?? 0} min={min} max={100} base={0} on={(v) => face({ [k]: v })} /></div>)}
+          {same.length > list.length && (
+            <button className="wide" onClick={() => { ed.edit((x) => patchClip(x, same.map((o) => o.id), (o) => (isMedia(o) ? { ...o, beauty: c.beauty } : o))); ed.toast(`${same.length} 段都用这个美颜了`) }}>
+              套用到同一支影片的全部 {same.length} 段
+            </button>
+          )}
+          <p className="tip">只认得出一张脸，正面或稍微侧一点。在这台电脑里算，不会上传。</p>
         </Sec>
       )],
       sound && ['音频', (

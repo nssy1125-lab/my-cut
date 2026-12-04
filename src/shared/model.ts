@@ -40,6 +40,24 @@ export interface Color {
   vignette?: number
 }
 
+/** what is done to the face in a picture; 0 = untouched */
+export interface Beauty {
+  /** -100 fuller .. 100 slimmer */
+  slim?: number
+  /** -100 shorter .. 100 longer */
+  chin?: number
+  /** -100 smaller .. 100 larger */
+  eyes?: number
+  /** -100 wider .. 100 slimmer */
+  nose?: number
+  /** -100 smaller .. 100 larger */
+  mouth?: number
+  /** 0..100 */
+  smooth?: number
+  /** 0..100 */
+  white?: number
+}
+
 export interface MediaClip {
   id: string
   type: 'media'
@@ -68,6 +86,7 @@ export interface MediaClip {
   /** what is behind a contain clip */
   backdrop?: 'none' | 'blur' | 'black'
   color?: Color
+  beauty?: Beauty
 }
 
 export interface TextStyle {
@@ -620,7 +639,7 @@ export function detachAudio(p: Project, id: string): Project {
   const f = findClip(p, id)
   if (!f || !isMedia(f.clip) || f.track.kind !== 'video' || !p.assets[f.clip.asset]?.hasAudio) return p
   const c = f.clip
-  const { id: _i, muted: _m, x: _x, y: _y, scale: _s, zoomTo: _z, rot: _r, opacity: _o, fit: _f, backdrop: _b, color: _c, ...sound } = c
+  const { id: _i, muted: _m, x: _x, y: _y, scale: _s, zoomTo: _z, rot: _r, opacity: _o, fit: _f, backdrop: _b, color: _c, beauty: _be, ...sound } = c
   let out = patchClip(p, [id], (o) => ({ ...o, muted: true }) as Clip)
   const copy: MediaClip = { ...sound, id: uid() }
   let track = out.tracks.find((t) => t.kind === 'audio' && !t.music && !t.locked && t.clips.every((o) => end(copy) <= o.start + EPS || copy.start >= end(o) - EPS))

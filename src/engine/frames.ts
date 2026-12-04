@@ -36,6 +36,8 @@ export class Reader {
     p: Project,
     readonly clip: MediaClip,
     from: number,
+    /** called with each frame as soon as it is decoded */
+    private seen?: (s: VideoSample, k: number) => void,
     private ahead = 8,
   ) {
     const last = Math.round((clip.start + clip.dur) * p.fps)
@@ -65,6 +67,7 @@ export class Reader {
           s?.close()
           return
         }
+        if (s) this.seen?.(s, k)
         this.q.push({ k: k++, s })
         this.ping()
         while (this.q.length >= this.ahead && !this.stop) await this.change()
