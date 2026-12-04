@@ -326,7 +326,8 @@ export class Player {
       if (k !== this.lastK) {
         this.lastK = k
         this.tend(k)
-        this.draw(p, k, (c) => this.readers.get(c.id)?.peek(k) ?? null)
+        // on a slow computer a clip can start before its first picture is there: rather the last picture than black
+        if (!visible(p, k).some((c) => this.readers.get(c.id)?.waiting(k))) this.draw(p, k, (c) => this.readers.get(c.id)?.peek(k) ?? null)
         this.onTime(t)
       }
       this.raf = requestAnimationFrame(loop)

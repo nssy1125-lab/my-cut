@@ -89,6 +89,10 @@ export class Reader {
     if (moved) this.ping()
     return this.held?.s ?? null
   }
+  /** nothing to show yet, but it is coming */
+  waiting(k: number) {
+    return !this.ended && !this.held && !(this.q[0]?.k <= k)
+  }
   ready(k: number) {
     return this.ended || (this.held?.k ?? -1) >= k || this.q.some((x) => x.k >= k)
   }
