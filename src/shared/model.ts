@@ -160,6 +160,8 @@ export interface Project {
     /** the same for music, before it drops under speech */
     bgm?: number
   }
+  /** the moment used as the cover, seconds */
+  cover?: number
   /** notes on the timeline, from whoever reviews the film */
   notes: { id: string; t: number; text: string; done?: boolean }[]
 }

@@ -1,19 +1,23 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RP, type ReactNode } from 'react'
 import { fileUrl } from '../engine/player'
-import { accepts, detachAudio, joinWords, duration, end, findClip, isMedia, isText, move, nudge, patchClip, remove, speedOf, split, trim, uid, type Asset, type Clip, type Project, type Track } from '../shared/model'
+import { detachAudio, duration, end, findClip, isMedia, isText, nudge, patchClip, remove, speedOf, split, trim, uid, type Asset, type Clip, type Project, type Track } from '../shared/model'
 import { levelOf } from '../shared/level'
 import { isFlat, LOOK, lookOf, type Look } from '../shared/look'
 import type { Derived } from './api'
+import { carry, isSound, rows, shownRows, type Spot } from '../shared/rows'
+import { dragged } from './drag'
 import { Icon } from './icons'
 import { useEd, type Editor } from './store'
 
-const HEAD = 172
+/** the icons in front of a row */
+const HEAD = 122
+/** where the film starts: behind the icons and the cover */
+const X0 = HEAD + 66
 const RULER = 28
 /** the strip with the name, above the pictures or the waveform */
-const NAME = 17
+const NAME = 18
 const heightOf = (t: Track) => LOOK[lookOf(t)].height
-/** front picture on top, sound under the main picture */
-export const rows = (p: Project): Track[] => [...p.tracks.filter((t) => t.kind !== 'audio').reverse(), ...p.tracks.filter((t) => t.kind === 'audio')]
+const sum = (list: Track[]) => list.reduce((n, t) => n + heightOf(t), 0)
 
 const images = new Map<string, HTMLImageElement>()
 function picture(url: string, then: () => void): HTMLImageElement | null {
@@ -33,7 +37,7 @@ function picture(url: string, then: () => void): HTMLImageElement | null {
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 export const stamp = (t: number, fps: number) => `${fmt(t + 1e-6)}.${String(Math.floor(((t + 1e-6) % 1) * fps)).padStart(2, '0')}`
 
-const WAVE: Partial<Record<Look, string>> = { main: '#5fd0cc', broll: '#8ed69a', music: '#8fbcff', sfx: '#8fbcff', voice: '#8fbcff' }
+const WAVE: Partial<Record<Look, string>> = { main: '#12888a', music: '#0077a6', sfx: '#3c6eb3', voice: '#3c6eb3' }
 
 /** thumbnails and waveform, only for the part that is on screen */
 const Inside = memo(function Inside({ look, folder, c, a, d, pps, w, h, x0, x1, quiet, level }: { look: Look; level: number; folder: string; c: Clip; a?: Asset; d?: Derived; pps: number; w: number; h: number; x0: number; x1: number; quiet: boolean }) {
@@ -52,7 +56,7 @@ const Inside = memo(function Inside({ look, folder, c, a, d, pps, w, h, x0, x1, 
     const pic = a.kind !== 'audio' && d?.strip
     const loud = !!d?.peaks && (a.kind === 'audio' || (!!a.hasAudio && !c.muted))
     // the sound has its own strip under the pictures
-    const wave = pic && loud ? Math.round(h * 0.28) : 0
+    const wave = Math.round(h * 0.24)
     if (pic) {
       const ph = h - NAME - wave
       const img = picture(`${fileUrl(folder, pic.file)}&v=${d.stamp}`, () => again((n) => n + 1))
@@ -67,23 +71,42 @@ const Inside = memo(function Inside({ look, folder, c, a, d, pps, w, h, x0, x1, 
     }
     if (loud && d?.peaks) {
       const tall = pic ? wave - 3 : h - NAME - 2
-      const base = h - 1
-      g.fillStyle = quiet ? 'rgba(255,255,255,0.3)' : WAVE[look] ?? WAVE.main!
+      const base = h
+      g.fillStyle = quiet ? 'rgba(255,255,255,0.2)' : WAVE[look] ?? WAVE.main!
       const gain = 10 ** (((c.gain ?? 0) + level) / 20)
-      for (let x = Math.floor(x0 / 2) * 2; x < x1; x += 2) {
+      for (let x = Math.floor(x0); x < x1; x++) {
         const i0 = Math.floor((c.in + (x / pps) * sp) * 100)
-        const i1 = Math.max(i0 + 1, Math.floor((c.in + ((x + 2) / pps) * sp) * 100))
+        const i1 = Math.max(i0 + 1, Math.floor((c.in + ((x + 1) / pps) * sp) * 100))
         let m = 0
         for (let i = i0; i < i1; i++) m = Math.max(m, d.peaks[i] ?? 0)
         const t = x / pps
         const f = Math.min(1, c.fadeIn ? t / c.fadeIn : 1, c.fadeOut ? Math.max(0, c.dur - t) / c.fadeOut : 1)
         const v = Math.max(0.6, Math.min(1, Math.sqrt((m / 255) * gain * f)) * tall)
-        g.fillRect(x - x0, base - v, 1.4, v)
+        g.fillRect(x - x0, base - v, 1, v)
       }
     }
   }, [c, a, d, pps, w, h, x0, x1, tick, quiet, folder, level, look])
   return <canvas ref={ref} className="inside" style={{ left: x0, width: Math.max(1, x1 - x0), height: h }} />
 })
+
+/** where the line with the volume is in a sound clip, and back */
+const LOW = -40
+const HIGH = 12
+const volY = (h: number, gain: number) => {
+  const mid = NAME + (h - NAME) * 0.5
+  return gain >= 0 ? mid - (Math.min(gain, HIGH) / HIGH) * (mid - NAME - 2) : mid + (Math.max(gain, LOW) / LOW) * (h - 3 - mid)
+}
+const volAt = (h: number, y: number) => {
+  const mid = NAME + (h - NAME) * 0.5
+  const g = y <= mid ? ((mid - y) / (mid - NAME - 2)) * HIGH : ((y - mid) / (h - 3 - mid)) * LOW
+  return Math.abs(g) < 0.8 ? 0 : Math.round(Math.min(HIGH, Math.max(LOW, g)) * 2) / 2
+}
+const long = (t: number, fps: number) => {
+  const f = Math.round(t * fps)
+  const n = Math.round(fps)
+  return [Math.floor(f / n / 3600), Math.floor(f / n / 60) % 60, Math.floor(f / n) % 60, f % n].map((x) => String(x).padStart(2, '0')).join(':')
+}
+export { long as timecode }
 
 interface ClipProps {
   folder: string
@@ -91,74 +114,60 @@ interface ClipProps {
   t: Track
   a?: Asset
   d?: Derived
+  fps: number
   pps: number
   va: number
   vb: number
   sel: boolean
   ghost: number
-  /** empty pixels after it */
-  free: number
   /** dB added by itself */
   level: number
-  onDown: (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r') => void
+  onDown: (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r' | 'vol') => void
   onMenu: (e: React.MouseEvent, c: Clip, t: Track) => void
 }
-const ClipView = memo(function ClipView({ folder, c, t, a, d, pps, va, vb, sel, ghost, free, level, onDown, onMenu }: ClipProps) {
+const ClipView = memo(function ClipView({ folder, c, t, a, d, fps, pps, va, vb, sel, ghost, level, onDown, onMenu }: ClipProps) {
   const left = c.start * pps
-  const w = Math.max(3, c.dur * pps)
-  const h = heightOf(t) - 4
+  // a hair of space, so that two pieces never look like one
+  const w = Math.max(2, c.dur * pps - 1)
+  const h = heightOf(t) - (t.main ? 3 : 5)
   const x0 = Math.max(0, Math.floor((va - left) / 200) * 200 - 100)
   const x1 = Math.min(w, Math.ceil((vb - left) / 200) * 200 + 100)
   const look = lookOf(t)
-  const state = isMedia(c) && d?.state
-  // a piece of talking shows what is said in it
-  const said = useMemo(() => {
-    if (!isMedia(c) || !d?.words || c.muted) return ''
-    const b = c.in + c.dur * speedOf(c)
-    return joinWords(d.words.filter((x) => (x.s + x.e) / 2 >= c.in && (x.s + x.e) / 2 < b))
-  }, [c, d?.words])
+  const flat = isFlat(look)
   if (x1 <= x0 && !ghost) return null
-  const name = isText(c) ? c.text.replace(/\n/g, ' ') || '（空）' : said || (a ? a.name.replace(/\.[a-z0-9]{2,4}$/i, '') : '找不到素材')
-  // too narrow for its name: the name goes beside it when there is room
-  const beside = w < 30 && free > 26 && !ghost
+  const name = isText(c) ? c.text.replace(/\n/g, ' ') : a ? a.name.replace(/\.[a-z0-9]{2,4}$/i, '') : ''
+  const lost = isMedia(c) && (!a || d?.state === 'error')
+  const sound = t.kind === 'audio' && isMedia(c)
   return (
-    <>
-      <div
-        className={`clip k-${look}${isFlat(look) ? ' flat' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted ? ' off' : ''}`}
-        style={{ left, width: w, height: h, transform: ghost ? `translateX(${ghost}px)` : undefined }}
-        data-clip={c.id}
-        onPointerDown={(e) => onDown(e, c, t, 'body')}
-        onContextMenu={(e) => onMenu(e, c, t)}
-        title={`${isText(c) ? c.text : a?.name ?? '找不到素材'}\n${LOOK[look].name}，${c.dur.toFixed(1)} 秒`}
-      >
-        {isMedia(c) && w > 5 && !isFlat(look) && <Inside look={look} folder={folder} c={c} a={a} d={d} pps={pps} w={w} h={h} x0={x0} x1={Math.max(x0 + 1, x1)} quiet={!!t.muted} level={level} />}
-        {!beside && w > 8 && (
-          <span className="lab" style={{ left: HEAD, paddingInline: w < 30 ? 2 : sel ? 11 : w < 70 ? 4 : 6 }}>
-            {w > (look === 'caption' ? 110 : 72) && !t.main && <Icon n={LOOK[look].icon} size={12} />}
-            {isMedia(c) && (
-              <>
-                {c.muted && a?.hasAudio && w > 44 && <Icon n="mute" size={11} />}
-                {c.speed && c.speed !== 1 ? `${c.speed}× ` : ''}
-                {state === 'working' ? `处理中 ${Math.round((d?.progress ?? 0) * 100)}% ` : state === 'error' || !a ? '⚠ ' : ''}
-              </>
-            )}
-            <b>{name}</b>
-            {w > 120 && !isText(c) && <small>{c.dur.toFixed(1)}s</small>}
-          </span>
-        )}
-        <i className="edge l" onPointerDown={(e) => onDown(e, c, t, 'l')} />
-        <i className="edge r" onPointerDown={(e) => onDown(e, c, t, 'r')} />
-      </div>
-      {beside && (
-        <span className={`beside k-${look}`} style={{ left: left + w + 3, maxWidth: free - 6, lineHeight: `${h}px` }}>
-          {name}
+    <div
+      className={`clip k-${look}${flat ? ' flat' : ''}${lost ? ' lost' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted ? ' off' : ''}`}
+      style={{ left, width: w, height: h, transform: ghost ? `translateX(${ghost}px)` : undefined }}
+      data-clip={c.id}
+      onPointerDown={(e) => onDown(e, c, t, 'body')}
+      onContextMenu={(e) => onMenu(e, c, t)}
+      title={name}
+    >
+      {isMedia(c) && w > 4 && !flat && !lost && <Inside look={look} folder={folder} c={c} a={a} d={d} pps={pps} w={w} h={h} x0={x0} x1={Math.max(x0 + 1, x1)} quiet={!!t.muted} level={level} />}
+      {w > 14 && (
+        <span className="lab" style={{ left: HEAD + 3 }}>
+          {look === 'caption' && <b className="sign">A<Icon n="lines" size={9} /></b>}
+          {look === 'fx' && <b className="sign"><Icon n="spark" size={12} /></b>}
+          {look === 'trans' && <b className="sign"><Icon n="bow" size={12} /></b>}
+          {isMedia(c) && c.speed && c.speed !== 1 ? <b><Icon n="gauge" size={11} /> {c.speed}x</b> : null}
+          {isMedia(c) && d?.state === 'working' ? <b>{Math.round((d.progress ?? 0) * 100)}%</b> : null}
+          {name && <b>{name}</b>}
+          {t.kind === 'video' && !flat && <b>{long(c.dur, fps)}</b>}
         </span>
       )}
-    </>
+      {lost && <span className="gone">媒体丢失</span>}
+      {sound && !lost && w > 10 && <i className="vol" title={`音量 ${c.gain ?? 0} dB，上下拖`} style={{ top: volY(h, c.gain ?? 0) - 4 }} onPointerDown={(e) => onDown(e, c, t, 'vol')} />}
+      <i className="edge l" onPointerDown={(e) => onDown(e, c, t, 'l')} />
+      <i className="edge r" onPointerDown={(e) => onDown(e, c, t, 'r')} />
+    </div>
   )
 })
 
-function Playhead({ ed, pps, height, from = HEAD, grip }: { ed: Editor; pps: number; height: number; from?: number; grip?: boolean }) {
+function Playhead({ ed, pps, height, from = X0, grip }: { ed: Editor; pps: number; height: number; from?: number; grip?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const go = () => ref.current && (ref.current.style.transform = `translateX(${from + ed.time * pps}px)`)
@@ -189,31 +198,45 @@ function Ruler({ pps, va, vb, total, fps }: { pps: number; va: number; vb: numbe
 type Menu = { x: number; y: number; items: ([string, () => void] | null)[] }
 
 export function Timeline({ ed }: { ed: Editor }) {
-  const [p, sel, derived] = useEd(ed, (s) => [s.p, s.sel, s.derived] as const)
+  const [real, sel, derived, solo] = useEd(ed, (s) => [s.p, s.sel, s.derived, s.solo] as const)
   const box = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState({ left: 0, w: 1000 })
-  const total = duration(p)
+  const [view, setView] = useState({ left: 0, w: 1000, h: 350 })
+  /** what it would be like if it were let go of now */
+  const [guess, setGuess] = useState<{ p: Project; id: string; key: string } | null>(null)
+  const p = guess?.p ?? real
+  const total = duration(real)
   const [pps, setPps] = useState(0)
   const [ghost, setGhost] = useState<{ id: string; dx: number } | null>(null)
   const [line, setLine] = useState<number | null>(null)
   const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
-  const [over, setOver] = useState<string | null>(null)
+  /** while something is dragged, the rows are asked for where they were when it started */
+  const [held, setHeld] = useState<{ list: Track[]; ids: Set<string>; top: number; main: number } | null>(null)
+  const heldRef = useRef(held)
   const [menu, setMenu] = useState<Menu | null>(null)
-  const list = useMemo(() => rows(p), [p])
+  const list = useMemo(() => (ed.demo ? rows(p) : shownRows(p, held?.ids)), [ed, p, held])
   const all = useMemo(() => new Set(sel), [sel])
-  const height = RULER + list.reduce((n, t) => n + heightOf(t), 0)
+  const above = sum(list.slice(0, list.findIndex((t) => t.main)))
+  // the rows sit in the middle; during a drag the main row stays where it is
+  const top = held ? Math.max(0, held.main - above) : ed.demo ? 0 : Math.max(30, Math.floor((view.h - RULER - sum(list)) / 2))
+  const height = RULER + top + sum(list)
+  const now = useRef({ list, top, main: top + above })
+  now.current = { list, top, main: top + above }
+  const hold = (on: boolean) => {
+    const x = now.current
+    heldRef.current = on ? { ...x, ids: new Set(x.list.map((t) => t.id)) } : null
+    setHeld(heldRef.current)
+  }
 
   const fit = useCallback(() => {
-    const w = (box.current?.clientWidth ?? 1000) - HEAD - 60
+    const w = (box.current?.clientWidth ?? 1000) - X0 - 60
     setPps(Math.min(160, Math.max(2, w / Math.max(4, duration(ed.state.p)))))
     const b = box.current
     if (!b) return
     b.scrollLeft = 0
     // the main picture is what one starts from, so it is never below the edge
-    const list = rows(ed.state.p)
-    const below = list.slice(0, list.findIndex((t) => t.main) + 1).reduce((n, t) => n + heightOf(t), RULER)
-    b.scrollTop = Math.max(0, below + 90 - b.clientHeight)
+    const list = ed.demo ? rows(ed.state.p) : shownRows(ed.state.p)
+    b.scrollTop = Math.max(0, RULER + sum(list.slice(0, list.findIndex((t) => t.main) + 1)) + 110 - b.clientHeight)
   }, [ed])
   const first = useRef(true)
   useLayoutEffect(() => {
@@ -223,7 +246,7 @@ export function Timeline({ ed }: { ed: Editor }) {
 
   useLayoutEffect(() => {
     const b = box.current!
-    const read = () => setView((v) => (v.left === b.scrollLeft && v.w === b.clientWidth ? v : { left: b.scrollLeft, w: b.clientWidth }))
+    const read = () => setView((v) => (v.left === b.scrollLeft && v.w === b.clientWidth && v.h === b.clientHeight ? v : { left: b.scrollLeft, w: b.clientWidth, h: b.clientHeight }))
     read()
     const ro = new ResizeObserver(read)
     ro.observe(b)
@@ -241,14 +264,14 @@ export function Timeline({ ed }: { ed: Editor }) {
   const keep = useRef<{ t: number; x: number } | null>(null)
   const zoom = useCallback((to: number, x?: number) => {
     const b = box.current!
-    const at = x ?? Math.min(b.clientWidth - 80, Math.max(HEAD, HEAD + ed.time * zoomRef.current - b.scrollLeft))
+    const at = x ?? Math.min(b.clientWidth - 80, Math.max(HEAD, X0 + ed.time * zoomRef.current - b.scrollLeft))
     const next = Math.min(600, Math.max(2, to))
-    keep.current = { t: (b.scrollLeft + at - HEAD) / zoomRef.current, x: at }
+    keep.current = { t: (b.scrollLeft + at - X0) / zoomRef.current, x: at }
     setPps(next)
   }, [ed])
   useLayoutEffect(() => {
     if (!keep.current || !box.current) return
-    box.current.scrollLeft = keep.current.t * pps + HEAD - keep.current.x
+    box.current.scrollLeft = keep.current.t * pps + X0 - keep.current.x
     keep.current = null
   }, [pps])
   useEffect(() => {
@@ -266,7 +289,7 @@ export function Timeline({ ed }: { ed: Editor }) {
       else if (what === 'fit') fit()
       else if (what.startsWith('to:')) zoom(+what.slice(3))
       else if (what.startsWith('span:')) {
-        setPps(Math.max(2, (b.clientWidth - HEAD - 24) / Math.max(4, +what.slice(5))))
+        setPps(Math.max(2, (b.clientWidth - X0 - 24) / Math.max(4, +what.slice(5))))
         b.scrollLeft = 0
       }
     }
@@ -283,7 +306,7 @@ export function Timeline({ ed }: { ed: Editor }) {
       ed.subTime(() => {
         const b = box.current
         if (!b || dragging.current || ed.demo) return
-        const x = HEAD + ed.time * zoomRef.current - b.scrollLeft
+        const x = X0 + ed.time * zoomRef.current - b.scrollLeft
         if (x > b.clientWidth - 40) b.scrollLeft += ed.state.playing ? x - HEAD - 60 : x - b.clientWidth + 120
         else if (x < HEAD) b.scrollLeft += x - HEAD - 40
       }),
@@ -291,14 +314,27 @@ export function Timeline({ ed }: { ed: Editor }) {
   )
 
   const dragging = useRef(false)
-  const timeAt = (clientX: number) => (clientX - inner.current!.getBoundingClientRect().left - HEAD) / zoomRef.current
-  const trackAt = (clientY: number): Track | null => {
-    let y = clientY - inner.current!.getBoundingClientRect().top - RULER
-    for (const t of rows(ed.state.p)) {
-      if (y < heightOf(t)) return y >= 0 ? t : null
-      y -= heightOf(t)
+  const timeAt = (clientX: number) => (clientX - inner.current!.getBoundingClientRect().left - X0) / zoomRef.current
+  /** on which row this is, or between which two */
+  const spotAt = (clientY: number, what: 'sound' | 'text' | 'picture'): Spot => {
+    const { list, top } = heldRef.current ?? now.current
+    const main = list.find((t) => t.main)!
+    const firstSound = list.find((t) => t.kind === 'audio')?.id ?? null
+    let y = clientY - inner.current!.getBoundingClientRect().top - RULER - top
+    if (y < 0) return { before: what === 'sound' ? firstSound : list[0].id }
+    for (const [i, t] of list.entries()) {
+      const h = heightOf(t)
+      if (y < h) {
+        if ((t.kind === 'audio') !== (what === 'sound')) return what === 'sound' ? { before: firstSound } : what === 'text' ? { before: main.id } : { on: main.id }
+        const lip = Math.min(5, h * 0.2)
+        if (y < lip) return { before: t.id }
+        const next = list[i + 1]
+        if (y > h - lip && !t.main && (what === 'sound' || next)) return { before: next?.id ?? null }
+        return { on: t.id }
+      }
+      y -= h
     }
-    return null
+    return what === 'sound' ? { before: null } : what === 'text' ? { before: list[0].id } : { on: main.id }
   }
   /** nearest edge, playhead or note within 8 px */
   const near = (base: Project, ignore: Set<string>, times: number[]): { d: number; at: number } | null => {
@@ -361,7 +397,7 @@ export function Timeline({ ed }: { ed: Editor }) {
   }
 
   const onDown = useCallback(
-    (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r') => {
+    (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r' | 'vol') => {
       if (e.button) return
       e.stopPropagation()
       const was = ed.state.sel
@@ -374,7 +410,20 @@ export function Timeline({ ed }: { ed: Editor }) {
       const key = `drag-${uid()}`
       const back = ed.time
       if (t.locked) return follow(e, () => {}, (moved) => void (!moved && ed.seek(x0)))
-      if (part !== 'body') {
+      if (part === 'vol' && isMedia(c)) {
+        const from = c.gain ?? 0
+        const h = heightOf(t) - 5
+        const y0 = volY(h, from)
+        return follow(
+          e,
+          (ev) => {
+            const gain = volAt(h, y0 + ev.clientY - e.clientY)
+            ed.edit(() => patchClip(base, ids, (o) => (isMedia(o) ? { ...o, gain } : o)), key)
+          },
+          (moved) => void (!moved && ed.seek(x0)),
+        )
+      }
+      if (part === 'l' || part === 'r') {
         follow(
           e,
           (ev) => {
@@ -402,17 +451,20 @@ export function Timeline({ ed }: { ed: Editor }) {
             setLine(s?.at ?? null)
             return ed.edit(() => nudge(base, ids, dt + (s?.d ?? 0)), key)
           }
-          const target = trackAt(ev.clientY)
-          const to = target && !target.locked && accepts(target, c, base) ? target : t
-          const s = to.main ? null : near(base, new Set([c.id]), [c.start + dt, end(c) + dt])
+          if (!heldRef.current) hold(true)
+          // sideways it stays on its row
+          const spot: Spot = Math.abs(ev.clientY - e.clientY) < 8 ? { on: t.id } : spotAt(ev.clientY, isText(c) ? 'text' : isSound(base, c, t) ? 'sound' : 'picture')
+          const onMain = 'on' in spot && !!base.tracks.find((o) => o.id === spot.on)?.main
+          const s = onMain ? null : near(base, new Set([c.id]), [c.start + dt, end(c) + dt])
           const want = Math.max(0, c.start + dt + (s?.d ?? 0))
           setLine(s?.at ?? null)
-          const next = move(base, c.id, want, to.id)
+          const next = carry(base, c.id, want, spot)
           ed.edit(() => next, key)
-          const now = findClip(next, c.id)
-          setGhost(now?.track.main ? { id: c.id, dx: (c.start + dt - now.clip.start) * zoomRef.current } : null)
+          const at = findClip(next, c.id)
+          setGhost(at?.track.main ? { id: c.id, dx: (c.start + dt - at.clip.start) * zoomRef.current } : null)
         },
         (moved) => {
+          hold(false)
           if (moved) return
           if (!many) {
             ed.select([c.id])
@@ -464,11 +516,11 @@ export function Timeline({ ed }: { ed: Editor }) {
         const rr = inner.current!.getBoundingClientRect()
         const b = { x: Math.min(x0, ev.clientX - rr.left), y: Math.min(y0, ev.clientY - rr.top), w: Math.abs(ev.clientX - rr.left - x0), h: Math.abs(ev.clientY - rr.top - y0) }
         setBand(b)
-        const ta = (b.x - HEAD) / zoomRef.current
-        const tb = (b.x + b.w - HEAD) / zoomRef.current
-        let y = RULER
+        const ta = (b.x - X0) / zoomRef.current
+        const tb = (b.x + b.w - X0) / zoomRef.current
+        let y = RULER + now.current.top
         const hit: string[] = []
-        for (const t of rows(ed.state.p)) {
+        for (const t of now.current.list) {
           const h = heightOf(t)
           if (!t.locked && b.y < y + h && b.y + b.h > y) for (const c of t.clips) if (c.start < tb && end(c) > ta) hit.push(c.id)
           y += h
@@ -484,22 +536,61 @@ export function Timeline({ ed }: { ed: Editor }) {
   }
 
   // ---------- dropping ----------
+  const aim = useRef<{ spot: Spot; at: number } | null>(null)
+  const leave = () => {
+    aim.current = null
+    setGuess(null)
+    setLine(null)
+    if (heldRef.current) hold(false)
+  }
+  /** clips make room under the pointer, which the browser also calls leaving */
+  const left = (e: React.DragEvent) => {
+    const r = box.current!.getBoundingClientRect()
+    if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) leave()
+  }
+  const dragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    const file = e.dataTransfer.items[0]
+    const x = dragged ?? (file?.kind === 'file' ? { kind: file.type.startsWith('audio') ? ('music' as const) : undefined, dur: file.type.startsWith('image') ? 3 : 5 } : null)
+    if (!x) return
+    if (!heldRef.current) hold(true)
+    const base = ed.state.p
+    const known = x.asset ? base.assets[x.asset] : undefined
+    const kind = x.kind === 'video' ? undefined : x.kind
+    // a file nobody has measured yet is shown with a length that is only a guess
+    const a: Asset = known ?? { id: 'guess', name: x.name ?? '', kind: kind ? 'audio' : 'video', path: '', dur: x.dur ?? (kind === 'sfx' ? 1 : kind ? Math.max(5, duration(base)) : 4) }
+    const spot = spotAt(e.clientY, a.kind === 'audio' ? 'sound' : 'picture')
+    let at = Math.max(0, timeAt(e.clientX))
+    const onMain = 'on' in spot && base.tracks.find((t) => t.id === spot.on)?.main
+    const s = onMain ? null : near(base, new Set(), [at])
+    at += s?.d ?? 0
+    aim.current = { spot, at }
+    const key = `${JSON.stringify(spot)}${Math.round(at * base.fps)}`
+    if (guess?.key === key) return
+    const r = ed.landing(a, at, spot, kind)
+    setGuess(r && { ...r, key })
+    setLine(s?.at ?? null)
+  }
   const drop = async (e: React.DragEvent) => {
     e.preventDefault()
-    setOver(null)
-    setLine(null)
-    const at = Math.max(0, timeAt(e.clientX))
-    const t = trackAt(e.clientY)
+    if (!aim.current) dragOver(e)
+    const to = aim.current
     const data = e.dataTransfer.getData('application/x-mycut')
     const files = [...e.dataTransfer.files]
-    const kind = t?.music ? 'music' : undefined
+    leave()
+    if (!to) return
     await ed.tryIt(async () => {
-      const x = data ? (JSON.parse(data) as { asset?: string; file?: string; kind?: 'music' | 'sfx' }) : null
+      const x = data ? (JSON.parse(data) as { asset?: string; file?: string; kind?: 'music' | 'sfx' | 'video' }) : null
       const assets = x?.asset ? [ed.state.p.assets[x.asset]] : x?.file ? await ed.addFiles([x.file]) : files.length ? await ed.addDropped(files) : []
-      let pos = at
+      let { at, spot } = to
       for (const a of assets) {
-        ed.place(a, pos, t?.id, x?.kind ?? kind)
-        pos += a.kind === 'image' ? 3 : a.dur
+        ed.place(a, at, a.kind === 'audio' && 'on' in spot && ed.state.p.tracks.find((t) => t.id === (spot as { on: string }).on)?.kind !== 'audio' ? { before: null } : spot, x?.kind === 'video' ? undefined : x?.kind)
+        const c = findClip(ed.state.p, ed.state.sel[0])
+        if (!c) continue
+        // the next one goes behind it, on the same row
+        at = end(c.clip)
+        spot = { on: c.track.id }
       }
     })
   }
@@ -517,6 +608,7 @@ export function Timeline({ ed }: { ed: Editor }) {
       y: e.clientY,
       items: [
         ['选中这条轨道全部', () => ed.select(t.clips.map((c) => c.id))],
+        ...(t.kind === 'video' && !t.main ? (['broll', 'fx', 'trans', 'title'] as const).filter((l) => l !== lookOf(t)).map((l): [string, () => void] => [`当作${{ broll: '画面', fx: '特效', trans: '转场', title: '文字' }[l]}`, () => patchTrack(t.id, (o) => ({ ...o, name: LOOK[l].name }))]) : []),
         ...(same(up) ? ([['往上移', () => swap(up)]] as [string, () => void][]) : []),
         ...(same(down) ? ([['往下移', () => swap(down)]] as [string, () => void][]) : []),
         ...(t.kind === 'audio' ? ([[t.music ? '当一般声音（不会自动压低）' : '当音乐（讲话时自动压低）', () => patchTrack(t.id, (o) => ({ ...o, music: !o.music }))]] as [string, () => void][]) : []),
@@ -524,85 +616,70 @@ export function Timeline({ ed }: { ed: Editor }) {
       ],
     })
   }
-  const addTrack = (e: React.MouseEvent) => {
-    const add = (kind: Track['kind'], name: string, music?: boolean) => () =>
-      ed.edit((x) => {
-        const had = new Set(x.tracks.map((t) => t.name))
-        let n = 1
-        while (had.has(n === 1 ? name : `${name} ${n}`)) n++
-        const t: Track = { id: uid('t'), name: n === 1 ? name : `${name} ${n}`, kind, ...(music ? { music } : {}), clips: [] }
-        // pictures go under the texts
-        const at = kind === 'video' ? Math.max(0, x.tracks.findLastIndex((o) => o.kind === 'video')) + 1 : kind === 'text' ? Math.max(0, x.tracks.findLastIndex((o) => o.kind !== 'audio')) + 1 : x.tracks.length
-        return { ...x, tracks: [...x.tracks.slice(0, at), t, ...x.tracks.slice(at)] }
-      })
-    setMenu({ x: e.clientX, y: e.clientY - 170, items: [['加 B-roll 轨道', add('video', 'B-roll')], ['加特效轨道', add('video', '特效')], ['加文字轨道', add('text', '文字')], ['加音效轨道', add('audio', '音效')], ['加音乐轨道', add('audio', '音乐', true)]] })
-  }
-
-  const va = Math.max(0, view.left - 50)
-  const vb = view.left + view.w - HEAD + 50
-  const width = HEAD + Math.max(view.w - HEAD, total * pps + 300)
+  const va = Math.max(0, view.left - (X0 - HEAD) - 50)
+  const vb = view.left + view.w - X0 + 50
+  const width = X0 + Math.max(view.w - X0, Math.max(total, duration(p)) * pps + 300)
 
   return (
-    <div className="timeline" ref={box} onDragOver={(e) => { e.preventDefault(); setOver(trackAt(e.clientY)?.id ?? null); setLine(Math.max(0, timeAt(e.clientX))) }} onDragLeave={() => { setOver(null); setLine(null) }} onDrop={(e) => void drop(e)}>
+    <div className={guess ? 'timeline dropping' : 'timeline'} ref={box} onDragEnter={dragOver} onDragOver={dragOver} onDragLeave={left} onDrop={(e) => void drop(e)}>
       <div className="tl-inner" ref={inner} style={{ width, minHeight: '100%' }} onPointerDown={empty}>
         <div className="ruler" style={{ height: RULER }} onPointerDown={(e) => { e.stopPropagation(); if (e.clientX - box.current!.getBoundingClientRect().left > HEAD) scrub(e) }}>
           <div className="corner" style={{ width: HEAD }} />
-          <div className="marks" style={{ left: HEAD }}>
+          <div className="marks" style={{ left: X0 }}>
             <Ruler pps={pps} va={va} vb={vb} total={total} fps={p.fps} />
             {p.notes.map((n) => (
               <button key={n.id} className={n.done ? 'note done' : 'note'} style={{ left: n.t * pps }} title={n.text || '备注'} onPointerDown={(e) => e.stopPropagation()} onClick={() => { ed.select([]); ed.seek(n.t) }}>
                 <Icon n="flag" size={12} />
               </button>
             ))}
-            <div className="film-end" style={{ left: total * pps }} />
             <Playhead ed={ed} pps={pps} height={RULER} from={0} grip />
           </div>
         </div>
-        {list.map((t) => (
-          <div key={t.id} className={`row${over === t.id ? ' over' : ''}${t.locked ? ' locked' : ''}${t.main ? ' main' : ''}`} style={{ height: heightOf(t) }}>
-            <div className="head" style={{ width: HEAD }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => trackMenu(e, t)}>
-              <span className={`kind k-${lookOf(t)}`} title={LOOK[lookOf(t)].name}>
-                <Icon n={LOOK[lookOf(t)].icon} size={14} />
-              </span>
-              <input
-                className="tname"
-                defaultValue={t.name}
-                title={`${t.name}（点一下可以改名）`}
-                key={t.name}
-                spellCheck={false}
-                onBlur={(e) => e.target.value.trim() && e.target.value !== t.name && patchTrack(t.id, (o) => ({ ...o, name: e.target.value.trim() }))}
-                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              />
-              {t.kind !== 'audio' && (
-                <button className={t.hidden ? 'on' : ''} title={t.hidden ? '显示' : '隐藏'} onClick={() => patchTrack(t.id, (o) => ({ ...o, hidden: !o.hidden }))}>
-                  <Icon n={t.hidden ? 'eyeOff' : 'eye'} size={13} />
+        <div className="side-fill" style={{ height: top, width: HEAD }} />
+        {list.map((t) => {
+          const look = lookOf(t)
+          return (
+            <div key={t.id} className={`row${t.locked ? ' locked' : ''}${t.main ? ' main' : ''}`} style={{ height: heightOf(t) }}>
+              <div className="head" style={{ width: HEAD }} onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => trackMenu(e, t)}>
+                <span className="kind" title={`${t.name}（按右键有更多）`}>
+                  <Icon n={LOOK[look].icon} size={14} />
+                </span>
+                <button title={t.locked ? '解锁' : '锁定，不会被改到'} onClick={() => patchTrack(t.id, (o) => ({ ...o, locked: !o.locked }))}>
+                  <Icon n={t.locked ? 'lock' : 'unlock'} size={14} />
                 </button>
-              )}
-              {t.kind !== 'text' && (
-                <button className={t.muted ? 'on' : ''} title={t.muted ? '打开声音' : '静音'} onClick={() => patchTrack(t.id, (o) => ({ ...o, muted: !o.muted }))}>
-                  <Icon n={t.muted ? 'mute' : 'sound'} size={13} />
-                </button>
-              )}
-              <button className={t.locked ? 'on' : ''} title={t.locked ? '解锁' : '锁定，不会被改到'} onClick={() => patchTrack(t.id, (o) => ({ ...o, locked: !o.locked }))}>
-                <Icon n={t.locked ? 'lock' : 'unlock'} size={13} />
-              </button>
-              <button className="more" title="更多" onClick={(e) => trackMenu(e, t)}>
-                <Icon n="dots" size={13} />
-              </button>
+                {t.kind !== 'audio' ? (
+                  <button className={t.hidden ? 'on' : ''} title={t.hidden ? '显示' : '隐藏'} onClick={() => patchTrack(t.id, (o) => ({ ...o, hidden: !o.hidden }))}>
+                    <Icon n={t.hidden ? 'eyeOff' : 'eye'} size={14} />
+                  </button>
+                ) : <i />}
+                {t.kind !== 'text' && !isFlat(look) && (
+                  <>
+                    <button className={t.muted ? 'on' : ''} title={t.muted ? '打开声音' : '静音'} onClick={() => patchTrack(t.id, (o) => ({ ...o, muted: !o.muted }))}>
+                      <Icon n={t.muted ? 'mute' : 'sound'} size={14} />
+                    </button>
+                    <button className={solo.includes(t.id) ? 'on s' : 's'} title="只听这条（不影响成片）" onClick={() => ed.toggleSolo(t.id)}>
+                      S
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="lane" style={{ left: X0 }}>
+                {t.main && !ed.demo && t.clips.length > 0 && (
+                  <button className="cover" title="把播放头这一格当封面" onPointerDown={(e) => e.stopPropagation()} onClick={() => void ed.setCover()} style={p.cover !== undefined ? { backgroundImage: `linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)), url("${fileUrl(ed.folder, 'out/封面.jpg')}&v=${p.cover}")` } : undefined}>
+                    <Icon n="pen" size={12} />
+                    封面
+                  </button>
+                )}
+                {pps > 0 &&
+                  t.clips.map((c) => (
+                    <ClipView key={c.id} folder={ed.folder} c={c} t={t} a={isMedia(c) ? p.assets[c.asset] : undefined} d={isMedia(c) ? derived[c.asset] : undefined} fps={p.fps} pps={pps} va={Math.floor(va / 100) * 100} vb={Math.ceil(vb / 100) * 100} sel={guess ? c.id === guess.id : all.has(c.id)} level={isMedia(c) && !c.muted ? levelOf(p, t, c.asset, derived[c.asset]) : 0} ghost={ghost?.id === c.id ? ghost.dx || 0.01 : 0} onDown={onDown} onMenu={onMenu} />
+                  ))}
+                {t.main && !t.clips.length && <div className="hint"><Icon n="clip" size={18} />把视频拖到这里，开始剪</div>}
+              </div>
             </div>
-            <div className="lane" style={{ left: HEAD }}>
-              {pps > 0 &&
-                t.clips.map((c, i) => (
-                  <ClipView key={c.id} folder={ed.folder} c={c} t={t} a={isMedia(c) ? p.assets[c.asset] : undefined} d={isMedia(c) ? derived[c.asset] : undefined} pps={pps} va={Math.floor(va / 100) * 100} vb={Math.ceil(vb / 100) * 100} sel={all.has(c.id)} level={isMedia(c) && !c.muted ? levelOf(p, t, c.asset, derived[c.asset]) : 0} ghost={ghost?.id === c.id ? ghost.dx || 0.01 : 0} free={Math.min(160, ((t.clips[i + 1]?.start ?? Infinity) - end(c)) * pps)} onDown={onDown} onMenu={onMenu} />
-                ))}
-              {t.main && !t.clips.length && <div className="hint">把影片拖到这里</div>}
-            </div>
-          </div>
-        ))}
-        <button className="addtrack" onPointerDown={(e) => e.stopPropagation()} onClick={addTrack}>
-          <Icon n="plus" size={13} /> 加轨道
-        </button>
-        {line !== null && <div className="snapline" style={{ left: HEAD + line * pps, height }} />}
+          )
+        })}
+        {line !== null && <div className="snapline" style={{ left: X0 + line * pps, height }} />}
         {band && <div className="band" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
         <Playhead ed={ed} pps={pps} height={height} />
       </div>

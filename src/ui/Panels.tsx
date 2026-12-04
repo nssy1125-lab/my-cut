@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fileUrl } from '../engine/player'
 import { allStyles, ON_WHITE, CAPTION_STYLE, captionsFromWords, cutRanges, duration, end, findClip, isMedia, isText, joinWords, patchClip, pauseCuts, remove, spoken, wordCuts, type Asset, type SpokenWord, type TextClip, type Word } from '../shared/model'
 import { api, q, type Derived } from './api'
+import { startDrag } from './drag'
 import { Icon } from './icons'
 import { captionTrack, styleName, useEd, type Editor } from './store'
 import { stamp } from './Timeline'
 
 const TABS: [string, string, string][] = [
-  ['media', '素材', 'film'],
-  ['words', '文字稿', 'words'],
+  ['media', '素材', 'clip'],
+  ['sound', '音频', 'note'],
+  ['text', '文本', 'ti'],
   ['captions', '字幕', 'caption'],
-  ['text', '文字', 'text'],
-  ['sound', '声音', 'music'],
+  ['words', '文字稿', 'words'],
 ]
 
 export function Panels({ ed, native }: { ed: Editor; native: boolean }) {
@@ -27,11 +28,11 @@ export function Panels({ ed, native }: { ed: Editor; native: boolean }) {
         ))}
       </nav>
       <div className="panel">
-        {tab === 'media' && <MediaPanel ed={ed} native={native} />}
+        {tab === 'media' && <Browse key="media" ed={ed} native={native} kinds={['video']} />}
         {tab === 'words' && <WordsPanel ed={ed} />}
         {tab === 'captions' && <CaptionsPanel ed={ed} />}
         {tab === 'text' && <TextPanel ed={ed} />}
-        {tab === 'sound' && <SoundPanel ed={ed} native={native} />}
+        {tab === 'sound' && <Browse key="sound" ed={ed} native={native} kinds={['music', 'sfx']} />}
       </div>
     </aside>
   )
@@ -56,17 +57,12 @@ function Importer({ ed, native, what }: { ed: Editor; native: boolean; what: str
       : input.current?.click()
   return (
     <>
-      <button className="wide primary" disabled={busy} onClick={pick}>
-        <Icon n="plus" /> {busy ? '正在加入…' : what}
+      <button className="importer" title={what} disabled={busy} onClick={pick}>
+        <Icon n="plus" size={13} /> {busy ? '正在加入…' : '导入'}
       </button>
       <input ref={input} type="file" multiple hidden accept="video/*,audio/*,image/*" onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; if (f.length) void run(() => ed.addDropped(f)) }} />
     </>
   )
-}
-
-const dragData = (e: React.DragEvent, x: object) => {
-  e.dataTransfer.setData('application/x-mycut', JSON.stringify(x))
-  e.dataTransfer.effectAllowed = 'copy'
 }
 
 export function Thumb({ folder, a, d }: { folder: string; a: Asset; d?: Derived }) {
@@ -78,68 +74,75 @@ export function Thumb({ folder, a, d }: { folder: string; a: Asset; d?: Derived 
   return <div className="thumb"><i style={{ width: s.width * k, height: 76, backgroundImage: `url("${fileUrl(folder, s.file)}&v=${d.stamp}")`, backgroundSize: `${s.width * s.count * k}px 76px`, backgroundPosition: `-${i * s.width * k}px 0` }} /></div>
 }
 
-function MediaPanel({ ed, native }: { ed: Editor; native: boolean }) {
-  const [p, derived] = useEd(ed, (s) => [s.p, s.derived] as const)
-  const used = useMemo(() => new Set(p.tracks.flatMap((t) => t.clips.filter(isMedia).map((c) => c.asset))), [p])
-  const [drop, setDrop] = useState(false)
-  return (
-    <div className={drop ? 'scroll dropping' : 'scroll'} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); const f = [...e.dataTransfer.files]; if (f.length) void ed.tryIt(() => ed.addDropped(f)) }}>
-      <Importer ed={ed} native={native} what="加影片、图片、声音" />
-      <div className="grid">
-        {Object.values(p.assets).map((a) => {
-          const d = derived[a.id]
-          return (
-            <div key={a.id} className="asset" draggable onDragStart={(e) => dragData(e, { asset: a.id })} onDoubleClick={() => ed.place(a)} title={`${a.name}\n双击加到播放头的位置，或拖到轨道上`}>
-              <Thumb folder={ed.folder} a={a} d={d} />
-              {d?.state === 'working' && <div className="bar"><i style={{ width: `${Math.round((d.progress ?? 0) * 100)}%` }} /></div>}
-              {d?.state === 'error' && <div className="err">{d.error}</div>}
-              {a.dur > 0 && <span className="len">{stamp(a.dur, 30).slice(0, -3)}</span>}
-              {used.has(a.id) && <span className="used" title="时间轴有用到"><Icon n="check" size={11} /></span>}
-              <div className="acts">
-                <button title="加到播放头的位置" onClick={() => ed.place(a)}><Icon n="plus" size={14} /></button>
-                {!used.has(a.id) && <button title="从项目拿掉（原文件不会动）" onClick={() => ed.edit((x) => { const { [a.id]: _, ...rest } = x.assets; return { ...x, assets: rest } })}><Icon n="x" size={14} /></button>}
-              </div>
-              <div className="name">{a.name}</div>
-            </div>
-          )
-        })}
-      </div>
-      {!Object.keys(p.assets).length && <p className="tip">把影片直接拖进来也可以。原文件不会被改动。</p>}
-      <Libraries ed={ed} kinds={['video']} />
-    </div>
-  )
-}
-
 interface Lib {
   id: string
   name: string
   path: string
   kind: 'music' | 'sfx' | 'video'
 }
-function Libraries({ ed, kinds }: { ed: Editor; kinds: Lib['kind'][] }) {
-  const [libs, setLibs] = useState<Lib[]>([])
-  useEffect(() => void api<{ config: { libraries: Lib[] } }>('home').then((h) => setLibs(h.config.libraries)).catch(() => {}), [])
-  const mine = libs.filter((l) => kinds.includes(l.kind))
+
+/** what is in the project, and next to it the folders set on the first page */
+function Browse({ ed, native, kinds }: { ed: Editor; native: boolean; kinds: Lib['kind'][] }) {
+  const [p, derived] = useEd(ed, (s) => [s.p, s.derived] as const)
+  const used = useMemo(() => new Set(p.tracks.flatMap((t) => t.clips.filter(isMedia).map((c) => c.asset))), [p])
+  const [libs, setLibs] = useState<Lib[] | null>(null)
+  const [at, setAt] = useState('')
+  const [find, setFind] = useState('')
+  const [drop, setDrop] = useState(false)
+  const sound = kinds[0] !== 'video'
+  useEffect(() => void api<{ config: { libraries: Lib[] } }>('home').then((h) => setLibs(h.config.libraries.filter((l) => kinds.includes(l.kind)))).catch(() => setLibs([])), [])
+  const lib = libs?.find((l) => l.id === at) ?? (sound && !at ? libs?.[0] : undefined)
+  const mine = Object.values(p.assets).filter((a) => !sound || a.kind === 'audio')
+  const shown = mine.filter((a) => a.name.toLowerCase().includes(find.trim().toLowerCase()))
   return (
-    <>
-      {mine.map((l) => (
-        <Library key={l.id} ed={ed} l={l} start={kinds.length > 1 || mine.length === 1 && kinds[0] !== 'video'} />
-      ))}
-      {!mine.length && <p className="tip">在首页的设定里加{kinds.includes('video') ? ' B-roll ' : '音乐、音效'}资料夹，这里就会出现。</p>}
-    </>
+    <div className="browse">
+      <nav className="cats">
+        <button className={lib ? '' : 'on'} onClick={() => setAt('project')}>{sound ? '项目里的' : '素材'}</button>
+        {libs?.map((l) => <button key={l.id} className={lib === l ? 'on' : ''} title={l.path} onClick={() => setAt(l.id)}>{l.name}</button>)}
+      </nav>
+      <div className="col">
+        <div className="bar-top">
+          <Importer ed={ed} native={native} what={sound ? '加音乐或声音文件' : '加影片、图片、声音'} />
+          <input className="find" placeholder="搜索文件名" value={find} onChange={(e) => setFind(e.target.value)} />
+        </div>
+        {lib ? <Library key={lib.id} ed={ed} l={lib} find={find} /> : (
+          <div className={drop ? 'scroll dropping' : 'scroll'} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true) } }} onDragLeave={() => setDrop(false)} onDrop={(e) => { e.preventDefault(); setDrop(false); const f = [...e.dataTransfer.files]; if (f.length) void ed.tryIt(() => ed.addDropped(f)) }}>
+            <div className="grid">
+              {shown.map((a) => {
+                const d = derived[a.id]
+                return (
+                  <div key={a.id} className="asset" draggable onDragStart={(e) => startDrag(e, { asset: a.id })} onDoubleClick={() => ed.place(a)} title={`${a.name}\n拖到轨道上，或双击加到播放头的位置`}>
+                    <Thumb folder={ed.folder} a={a} d={d} />
+                    {d?.state === 'working' && <div className="bar"><i style={{ width: `${Math.round((d.progress ?? 0) * 100)}%` }} /></div>}
+                    {d?.state === 'error' && <div className="err">{d.error}</div>}
+                    {used.has(a.id) && <span className="used">已添加</span>}
+                    {a.dur > 0 && <span className="len">{stamp(a.dur, 30).slice(0, -3).padStart(5, '0')}</span>}
+                    <div className="acts">
+                      {!used.has(a.id) && <button title="从项目拿掉（原文件不会动）" onClick={() => ed.edit((x) => { const { [a.id]: _, ...rest } = x.assets; return { ...x, assets: rest } })}><Icon n="x" size={13} /></button>}
+                      <button title="加到播放头的位置" onClick={() => ed.place(a)}><Icon n="plus" size={13} /></button>
+                    </div>
+                    <div className="name">{a.name}</div>
+                  </div>
+                )
+              })}
+            </div>
+            {!mine.length && <p className="tip">{sound ? '项目里还没有声音。' : '把影片直接拖进来就可以。原文件不会被改动。'}</p>}
+            {libs?.length === 0 && <p className="tip">在首页的设定里加{sound ? '音乐、音效' : ' B-roll '}文件夹，左边就会出现。</p>}
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 
-function Library({ ed, l, start }: { ed: Editor; l: Lib; start: boolean }) {
-  const [open, setOpen] = useState(start)
+function Library({ ed, l, find }: { ed: Editor; l: Lib; find: string }) {
   const [files, setFiles] = useState<{ file: string; name: string }[] | null>(null)
-  const [find, setFind] = useState('')
   const [playing, setPlaying] = useState('')
   const [busy, setBusy] = useState('')
   const sound = useRef<HTMLAudioElement | null>(null)
   useEffect(() => {
-    if (open && !files) void ed.tryIt(() => api<{ files: { file: string; name: string }[] }>(`library?id=${l.id}`)).then((r) => setFiles(r?.files ?? []))
-  }, [open, files, l.id, ed])
+    void ed.tryIt(() => api<{ files: { file: string; name: string }[] }>(`library?id=${l.id}`)).then((r) => setFiles(r?.files ?? []))
+  }, [l.id, ed])
   useEffect(() => () => sound.current?.pause(), [])
   const listen = (f: string) => {
     sound.current?.pause()
@@ -164,19 +167,11 @@ function Library({ ed, l, start }: { ed: Editor; l: Lib; start: boolean }) {
   }
   const shown = (files ?? []).filter((f) => f.name.toLowerCase().includes(find.trim().toLowerCase()))
   return (
-    <section className="lib">
-      <h4 onClick={() => setOpen(!open)}>
-        <span className={open ? 'arrow open' : 'arrow'}><Icon n="back" size={12} /></span>
-        {l.name}
-        {files && <small>{files.length}</small>}
-      </h4>
-      {open && (
-        <>
-          {(files?.length ?? 0) > 8 && <input className="find" placeholder="找文件名" value={find} onChange={(e) => setFind(e.target.value)} />}
+    <div className="scroll">
           {l.kind === 'video' ? (
             <div className="grid">
               {shown.slice(0, 300).map((f) => (
-                <div key={f.file} className="asset" draggable onDragStart={(e) => dragData(e, { file: f.file })} onDoubleClick={() => void add(f.file)} title={f.name}>
+                <div key={f.file} className="asset" draggable onDragStart={(e) => startDrag(e, { file: f.file, name: f.name, kind: 'video' })} onDoubleClick={() => void add(f.file)} title={f.name}>
                   <LazyVideo src={`/api/library-file?f=${q(f.file)}`} image={/\.(png|jpe?g|webp|gif)$/i.test(f.file)} />
                   <div className="acts"><button disabled={!!busy} title="加到播放头的位置" onClick={() => void add(f.file)}><Icon n="plus" size={14} /></button></div>
                   <div className="name">{f.name.split('/').at(-1)}</div>
@@ -186,7 +181,7 @@ function Library({ ed, l, start }: { ed: Editor; l: Lib; start: boolean }) {
           ) : (
             <ul className="files">
               {shown.map((f) => (
-                <li key={f.file} draggable onDragStart={(e) => dragData(e, { file: f.file, kind: l.kind })} className={playing === f.file ? 'on' : ''}>
+                <li key={f.file} draggable onDragStart={(e) => startDrag(e, { file: f.file, name: f.name, kind: l.kind })} className={playing === f.file ? 'on' : ''}>
                   <button title="试听" onClick={() => listen(f.file)}><Icon n={playing === f.file ? 'pause' : 'play'} size={13} /></button>
                   <span onClick={() => listen(f.file)}>{f.name.replace(/\.\w+$/, '')}</span>
                   <button title={l.kind === 'music' ? '当背景音乐加进去' : '加到播放头的位置'} disabled={!!busy} onClick={() => void add(f.file)}><Icon n="plus" size={14} /></button>
@@ -195,9 +190,7 @@ function Library({ ed, l, start }: { ed: Editor; l: Lib; start: boolean }) {
             </ul>
           )}
           {files && !shown.length && <p className="tip">没有文件</p>}
-        </>
-      )}
-    </section>
+    </div>
   )
 }
 
@@ -484,13 +477,3 @@ function TextPanel({ ed }: { ed: Editor }) {
 }
 
 // ---------- sound ----------
-
-function SoundPanel({ ed, native }: { ed: Editor; native: boolean }) {
-  return (
-    <div className="scroll">
-      <Importer ed={ed} native={native} what="加音乐或声音文件" />
-      <Libraries ed={ed} kinds={['music', 'sfx']} />
-    </div>
-  )
-}
-

@@ -8,11 +8,17 @@ import { api, openProject, type Derived, type ExportOptions, type Project } from
 let fonts: Promise<void> | null = null
 export const loadFonts = () => (fonts ??= api<{ fonts: FontInfo[] }>('fonts').then((r) => setFonts(r.fonts)))
 
-/** the picture for the first page: one second in, when the hook is on screen */
+/** the moment picked as the cover, in full size, next to the finished films */
+export async function cover(folder: string, p: Project, derived: Record<string, Derived>, t: number) {
+  const [pic] = await stills(folder, p, derived, [t], p.width, 'image/jpeg')
+  await api(`cover?p=${encodeURIComponent(folder)}`, { method: 'PUT', body: await (await fetch(pic)).blob() })
+}
+
+/** the picture for the first page: the cover, or one second in, when the hook is on screen */
 export async function poster(folder: string, p: Project, derived: Record<string, Derived>) {
   const total = duration(p)
   if (!total) return
-  const [pic] = await stills(folder, p, derived, [Math.min(1, total / 2)], 360, 'image/jpeg')
+  const [pic] = await stills(folder, p, derived, [p.cover !== undefined && p.cover < total ? p.cover : Math.min(1, total / 2)], 360, 'image/jpeg')
   await api(`poster?p=${encodeURIComponent(folder)}`, { method: 'PUT', body: await (await fetch(pic)).blob() })
 }
 

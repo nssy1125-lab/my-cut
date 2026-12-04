@@ -274,12 +274,13 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         else if (process.platform === 'win32') execFile('explorer', [`/select,${f}`])
         return json({ ok: true })
       }
+      case 'PUT cover':
       case 'PUT poster': {
-        // the picture on the first page
+        // the cover, or the picture on the first page
         const d = dir()
         await read(d)
-        await mkdir(path.join(d, '.cut'), { recursive: true })
-        const f = path.join(d, '.cut', 'poster.jpg')
+        const f = u.pathname.endsWith('/cover') ? path.join(d, 'out', '封面.jpg') : path.join(d, '.cut', 'poster.jpg')
+        await mkdir(path.dirname(f), { recursive: true })
         await pipeline(req, createWriteStream(`${f}.tmp`))
         await rename(`${f}.tmp`, f)
         return json({ ok: true })

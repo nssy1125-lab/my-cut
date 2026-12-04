@@ -5,7 +5,9 @@ import { useRef, useSyncExternalStore } from 'react'
 import { Player } from '../engine/player'
 import { allStyles, ON_WHITE, accepts, CAPTION_STYLE, duration, end, findClip, insert, isMedia, isText, MIN_FRAMES, q as whole, uid, type Asset, type Clip, type MediaClip, type Project, type TextClip, type Track } from '../shared/model'
 import { api, ApiError, CLIENT, openProject, q, type Derived, type Imported, type Opened } from './api'
-import { loadFonts, poster } from './render'
+import { land, type Spot } from '../shared/rows'
+import type { Look } from '../shared/look'
+import { cover, loadFonts, poster } from './render'
 
 export interface Toast {
   id: number
@@ -27,6 +29,8 @@ export interface State {
   snap: boolean
   /** pixels per second on the timeline */
   pps: number
+  /** only these tracks are heard; for listening, never in the finished film */
+  solo: string[]
   safe: boolean
   /** captions: change them all together, or only this one */
   together: boolean
@@ -66,12 +70,12 @@ export class Editor {
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
-    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, safe: false, together: true, tab: 'media', outside: 0 }
+    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {
       this.put({ derived: { ...this.state.derived, [id]: d } })
-      if (d.state !== 'working') this.player?.set(this.state.p, this.state.derived)
+      if (d.state !== 'working') this.player?.set(this.heard(), this.state.derived)
     })
     on<{ etag: string; by: string }>('saved', (d) => d.by !== CLIENT && void this.outside(d.etag))
     on<{ etag: string }>('file', (d) => void this.outside(d.etag))
@@ -118,7 +122,7 @@ export class Editor {
     pl.onError = (e) => this.toast(e.message, true)
     pl.setVolume(this.volume)
     this.player = pl
-    pl.set(this.state.p, this.state.derived)
+    pl.set(this.heard(), this.state.derived)
     pl.seek(this.time)
     return () => {
       if (this.player === pl) this.player = null
@@ -170,12 +174,22 @@ export class Editor {
   /** put another version on the table without it being a change */
   pose(p: Project, sel: string[], tab: string) {
     this.put({ p, sel, tab })
-    this.player?.set(p, this.state.derived)
+    this.player?.set(this.heard(p), this.state.derived)
+  }
+  /** what the player gets: with a solo on, the other tracks are silent */
+  private heard(p = this.state.p): Project {
+    const solo = this.state.solo.filter((id) => p.tracks.some((t) => t.id === id))
+    return solo.length ? { ...p, tracks: p.tracks.map((t) => (solo.includes(t.id) ? t : { ...t, muted: true })) } : p
+  }
+  toggleSolo(id: string) {
+    const { solo } = this.state
+    this.put({ solo: solo.includes(id) ? solo.filter((x) => x !== id) : [...solo, id] })
+    this.player?.set(this.heard(), this.state.derived)
   }
   private show(p: Project, dirty = true) {
     const ids = new Set(p.tracks.flatMap((t) => t.clips.map((c) => c.id)))
     this.put({ p, sel: this.state.sel.filter((id) => ids.has(id)), canUndo: this.past.length > 0, canRedo: this.future.length > 0 })
-    this.player?.set(p, this.state.derived)
+    this.player?.set(this.heard(p), this.state.derived)
     if (dirty) this.later()
   }
   undo() {
@@ -321,14 +335,33 @@ export class Editor {
     if (main && !main.clips.length) return main
     return a.kind === 'video' && (a.speech || a.dur > 20) ? main : (ts.find((t) => t.kind === 'video' && !t.main) ?? main)
   }
-  place(a: Asset, at = this.time, trackId?: string, kind?: 'music' | 'sfx') {
-    const p = this.state.p
-    let t = p.tracks.find((x) => x.id === trackId)
-    if (!t || t.locked || !accepts(t, this.clipFor(a, 0, t), p)) t = this.trackFor(a, kind)
-    if (!t) return this.toast('没有可以放的轨道（可能锁定了）', true)
-    const c = this.clipFor(a, whole(p, t.music && trackId === undefined ? 0 : at), t)
-    this.edit((x) => insert(x, t.id, c))
-    this.select([c.id])
+  /** the project with this on it, where it was let go of */
+  landing(a: Asset, at: number, spot?: Spot, kind?: 'music' | 'sfx'): { p: Project; id: string } | null {
+    const was = this.state.p
+    const p = was.assets[a.id] ? was : { ...was, assets: { ...was.assets, [a.id]: a } }
+    const look: Look = a.kind !== 'audio' ? 'broll' : kind === 'music' || (!kind && !a.speech && a.dur >= 12) ? 'music' : a.speech ? 'voice' : 'sfx'
+    const main = p.tracks.find((t) => t.main)!
+    // the first film is what everything hangs on, wherever it is let go of
+    if (a.kind !== 'audio' && !main.clips.length && !main.locked) spot = { on: main.id }
+    const t = spot ? ('on' in spot ? p.tracks.find((x) => x.id === spot!.on) : undefined) : this.trackFor(a, kind)
+    if (!spot && !t) return null
+    const music = look === 'music'
+    const c = this.clipFor(a, whole(p, music && !spot ? 0 : at), t?.main ? t : { id: '', name: '', kind: a.kind === 'audio' ? 'audio' : 'video', music, clips: [] })
+    return { p: land(p, c, spot ?? { on: t!.id }, look), id: c.id }
+  }
+  place(a: Asset, at = this.time, spot?: Spot, kind?: 'music' | 'sfx') {
+    const x = this.landing(a, at, spot, kind)
+    if (!x) return this.toast('没有可以放的轨道（可能锁定了）', true)
+    this.edit(() => x.p)
+    this.select([x.id])
+  }
+  async setCover() {
+    await this.tryIt(async () => {
+      const t = this.time
+      await cover(this.folder, this.state.p, this.state.derived, t)
+      this.edit((p) => ({ ...p, cover: t }))
+      this.toast('这一格当封面了，图片存在项目的 out/封面.jpg')
+    })
   }
   addText(style: string, text: string, sub?: string) {
     const p = this.state.p

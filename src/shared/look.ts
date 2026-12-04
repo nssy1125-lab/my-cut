@@ -7,15 +7,15 @@ import { isText, type Track } from './model'
 export type Look = 'main' | 'broll' | 'fx' | 'trans' | 'title' | 'caption' | 'music' | 'sfx' | 'voice'
 
 export const LOOK: Record<Look, { name: string; icon: string; height: number }> = {
-  main: { name: '主画面', icon: 'film', height: 72 },
-  broll: { name: 'B-roll', icon: 'layers', height: 52 },
-  fx: { name: '特效', icon: 'spark', height: 30 },
-  trans: { name: '转场', icon: 'bow', height: 30 },
-  title: { name: '文字', icon: 'text', height: 30 },
-  caption: { name: '字幕', icon: 'caption', height: 30 },
-  music: { name: '音乐', icon: 'music', height: 44 },
-  sfx: { name: '音效', icon: 'burst', height: 40 },
-  voice: { name: '人声', icon: 'mic', height: 44 },
+  main: { name: '主画面', icon: 'clip', height: 77 },
+  broll: { name: 'B-roll', icon: 'clip', height: 57 },
+  fx: { name: '特效', icon: 'spark', height: 26 },
+  trans: { name: '转场', icon: 'bow', height: 26 },
+  title: { name: '文字', icon: 'ti', height: 26 },
+  caption: { name: '字幕', icon: 'ti', height: 26 },
+  music: { name: '音乐', icon: 'note', height: 55 },
+  sfx: { name: '音效', icon: 'note', height: 55 },
+  voice: { name: '人声', icon: 'note', height: 55 },
 }
 
 const TRANS = /转场|轉場|transition/i

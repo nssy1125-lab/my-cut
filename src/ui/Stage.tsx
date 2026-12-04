@@ -3,7 +3,7 @@ import { placeMedia, placeText, visible } from '../engine/compose'
 import { safeZones, CAPTION_STYLE, duration, findClip, frame, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
 import { Icon } from './icons'
 import { useEd, useTime, type Editor } from './store'
-import { stamp } from './Timeline'
+import { timecode } from './Timeline'
 
 interface Box {
   x: number
@@ -184,6 +184,7 @@ export function Stage({ ed }: { ed: Editor }) {
 
   return (
     <div className="stage">
+      <div className="pane-title">播放器</div>
       <div className="stage-area" ref={wrap} onPointerDown={(e) => e.target === e.currentTarget && ed.select([])}>
         <div className="screen" style={{ width: size.w, height: size.h }} onPointerDown={down} onDoubleClick={dbl}>
           <canvas ref={canvas} />
@@ -219,22 +220,16 @@ function Safe({ p }: { p: Project }) {
 
 function Transport({ ed }: { ed: Editor }) {
   const [p, playing, safe] = useEd(ed, (s) => [s.p, s.playing, s.safe] as const)
-  const now = useTime(ed, (t) => stamp(t, ed.state.p.fps))
+  const now = useTime(ed, (t) => timecode(t, ed.state.p.fps))
   const [vol, setVol] = useState(ed.volume)
   return (
     <div className="transport">
       <div className="clock">
-        <b>{now}</b> / {stamp(duration(p), p.fps)}
+        <b>{now}</b> / {timecode(duration(p), p.fps)}
       </div>
       <div className="mid">
-        <button title="回到开头 (Home)" onClick={() => ed.seek(0)}>
-          <Icon n="first" />
-        </button>
         <button className="playbtn" title="播放 / 暂停（空格）" onClick={() => (playing ? ed.player?.pause() : void ed.player?.play())}>
           <Icon n={playing ? 'pause' : 'play'} size={20} />
-        </button>
-        <button title="到结尾 (End)" onClick={() => ed.seek(duration(p))}>
-          <Icon n="last" />
         </button>
       </div>
       <div className="right">
@@ -245,6 +240,9 @@ function Transport({ ed }: { ed: Editor }) {
           <Icon n={vol ? 'sound' : 'mute'} />
         </button>
         <input type="range" min={0} max={1} step={0.01} value={vol} aria-label="监听音量" onChange={(e) => { const v = +e.target.value; setVol(v); ed.volume = v; ed.player?.setVolume(v) }} />
+        <button title="全屏看（再按一次或 Esc 回来）" onClick={(e) => void (document.fullscreenElement ? document.exitFullscreen() : e.currentTarget.closest('.stage')!.requestFullscreen())}>
+          <Icon n="fit" />
+        </button>
       </div>
     </div>
   )
