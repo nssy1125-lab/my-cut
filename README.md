@@ -1,14 +1,16 @@
 # MY CUT
 
-一个在自己 Mac 上跑的剪辑 App。轨道、字幕、大字、音乐、缩放、调色都在同一个界面；Claude 或剪辑师也可以用命令行改同一个项目，窗口会立刻更新。
+一个在自己电脑上跑的剪辑 App，Mac 和 Windows 都可以。轨道、字幕、大字、音乐、缩放、调色、美颜都在同一个界面；Claude 或剪辑师也可以用命令行改同一个项目，窗口会立刻更新。
 
 影片、逐字稿、成片都留在你的电脑，不用上传，也不用账号。
 
 ## 安装
 
-需要 Apple 芯片的 Mac（M1 或更新；Intel 没有测过，Windows 还不行），大约 5 GB 空间（其中 3 GB 是听写模型，不用听写就不会下载）。
+需要 Apple 芯片的 Mac（M1 或更新；Intel 没有测过）或 Windows 10 / 11，大约 5 GB 空间（大半是听写模型，不用听写就不会下载）。
 
-没用过终端机的话，看 **[一步一步安装](INSTALL.md)**。装好之后看 **[怎么用](USING.md)**。用过的话：
+**在用 Claude Code 或 Codex 的话，叫它装就好**，要说的那句在 [一步一步安装](INSTALL.md)，自己装也看那里。装好之后看 **[怎么用](USING.md)**。
+
+用过终端机的话，Mac：
 
 ```bash
 brew install node ffmpeg uv
@@ -16,11 +18,18 @@ git clone https://github.com/nssy1125-lab/my-cut.git ~/my-cut
 cd ~/my-cut && ./install.sh
 ```
 
-`install.sh` 会建好 App、放进「应用程序」，再装一个 `mycut` 命令到 `~/.local/bin`。第一次打开时选一个放项目的文件夹。
+Windows（PowerShell，要先有 Git）：
 
-第一次听写会下载语音模型（约 3 GB），之后不用联网。
+```powershell
+git clone https://github.com/nssy1125-lab/my-cut.git "$HOME\my-cut"
+& "$HOME\my-cut\install.cmd"
+```
 
-更新：按 ⌘Q 关掉 App，`git pull`，再运行一次 `./install.sh`。项目和设定不会动。
+`install.sh` 会建好 App、放进「应用程序」，再装一个 `mycut` 命令到 `~/.local/bin`。`install.cmd` 会在桌面放捷径，`mycut` 命令也一样有。第一次打开时选一个放项目的文件夹。
+
+第一次听写会下载语音模型（Mac 约 3 GB，Windows 约 1.6 GB），之后不用联网。
+
+更新：关掉 App（Mac 按 ⌘Q），`git pull`，再运行一次安装。项目和设定不会动。
 
 App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把建好的 App 传给别人，macOS 会挡。
 
@@ -48,7 +57,7 @@ App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把
 | M | 加备注 |
 | ⌘E | 导出 |
 
-完整的快捷键在 App 右边栏。
+Windows 把 ⌘ 换成 Ctrl。完整的快捷键在 App 右边栏。
 
 ## 看懂时间轴
 
@@ -81,7 +90,7 @@ App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把
 
 ## 叫 Claude 或 Codex 帮你剪
 
-在 Claude Code 或 Codex 打开 `my-cut` 这个文件夹，说：「帮我剪『我的片』这个项目，剪掉讲错的和停顿，上字幕。」它会自己读 [AGENTS.md](AGENTS.md)，用 `mycut` 命令改，你在 App 里看着它改，不喜欢就 ⌘Z。不用 API key，用你自己的账号。
+在 Claude Code 或 Codex 打开 `my-cut` 这个文件夹，说：「帮我剪『我的片』这个项目，剪掉讲错的和停顿，上字幕。」它会自己读 [AGENTS.md](AGENTS.md)，用 `mycut` 命令改，你在 App 里看着它改，不喜欢就 ⌘Z。不用 API key，用你自己的账号。在 Claude 桌面版里说「打开 MY CUT 的界面」，整个剪辑界面会开在对话旁边。
 
 一步一步：[怎么用](USING.md#叫-ai-剪)。
 

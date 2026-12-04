@@ -2,7 +2,7 @@
 # Build MY CUT on this Mac and put it into Applications. Run again to update.
 set -euo pipefail
 cd "$(dirname "$0")"
-[ "$(uname)" = Darwin ] || { echo "MY CUT 只能装在 Mac 上。"; exit 1; }
+[ "$(uname)" = Darwin ] || { echo "这是 Mac 用的。Windows 请点两下 install.cmd。"; exit 1; }
 command -v node >/dev/null || { echo "还没有 Node。先运行：brew install node ffmpeg uv"; exit 1; }
 [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 22 ] || { echo "Node 太旧了（$(node -v)），要 22 或更新。运行：brew upgrade node"; exit 1; }
 if pgrep -f "/Applications/MY CUT.app/Contents/MacOS/MY CUT" >/dev/null; then

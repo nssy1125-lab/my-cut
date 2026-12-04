@@ -1,10 +1,22 @@
 # 一步一步安装 MY CUT
 
-没写过程式也可以照做。全部是复制、贴上、按 Enter。第一次大约 15 到 30 分钟，多数时间在等下载。
+没写过程式也可以照做。第一次大约 15 到 30 分钟，多数时间在等下载。
+
+## 最省事：叫 AI 帮你装
+
+已经在用 Claude Code 或 Codex 的话，新开一个对话，贴上这句就好，Mac 和 Windows 都一样：
+
+> 帮我把 https://github.com/nssy1125-lab/my-cut 下载到我的用户文件夹，读里面的 INSTALL.md，帮我装好，再告诉我怎么打开。
+
+它会问你可不可以执行几个命令，看过再允许。要输入密码的时候它会停下来给你自己输入。
+
+想自己来：[Mac](#mac) 或 [Windows](#windows)。
+
+# Mac
 
 ## 开始之前
 
-- 一台 Apple 芯片的 Mac（M1 或更新）。看法：左上角苹果图标 → 关于本机 → 芯片。Intel 的没有测过，Windows 不行。
+- 一台 Apple 芯片的 Mac（M1 或更新）。看法：左上角苹果图标 → 关于本机 → 芯片。Intel 的没有测过。
 - 5 GB 以上的空间。
 - Mac 的开机密码，装 Homebrew 时会问。
 
@@ -68,11 +80,7 @@ cd ~/my-cut && ./install.sh
 
 更多用法看 [怎么用](USING.md)。
 
-## 让 Claude 或 Codex 帮你剪
-
-用你自己的账号，打开 `my-cut` 这个文件夹就可以，不用 API key。步骤和可以照抄的说法在 [怎么用](USING.md#叫-ai-剪)。
-
-## 更新
+## 更新（Mac）
 
 先按 ⌘Q 关掉 MY CUT，再运行：
 
@@ -81,6 +89,62 @@ cd ~/my-cut && git pull && ./install.sh
 ```
 
 你的项目和设定不会动。
+
+# Windows
+
+Windows 10 或 11，64 位元，5 GB 以上的空间。不用独立显卡。
+
+## 1. 打开 PowerShell
+
+按键盘上的 Windows 键，输入 `powershell`，按 Enter。下面每一段贴到这里，再按 Enter。**一次贴一段，等它跑完再贴下一段。**
+
+## 2. 装 Git
+
+```powershell
+winget install --id Git.Git --exact --source winget
+```
+
+装完**关掉这个窗口，再打开一次 PowerShell**，不然它找不到 git。
+
+说找不到 `winget`：到 Microsoft Store 更新「应用安装程序」（App Installer），再来一次。
+
+## 3. 下载 MY CUT
+
+```powershell
+git clone https://github.com/nssy1125-lab/my-cut.git "$HOME\my-cut"
+```
+
+## 4. 安装
+
+```powershell
+& "$HOME\my-cut\install.cmd"
+```
+
+它会自己装 Node、ffmpeg、uv，建好 App，在桌面放一个 **MY CUT**。中间 Windows 可能问要不要允许安装，按是。看到「装好了。点两下桌面上的 MY CUT。」就完成了。
+
+也可以到文件夹里点两下 `install.cmd`，一样的。
+
+之后的用法和 Mac 一样，从上面的「第一次打开」第 2 步开始看。快捷键里的 `⌘` 在 Windows 是 `Ctrl`。
+
+## 更新（Windows）
+
+先关掉 MY CUT，再运行：
+
+```powershell
+cd "$HOME\my-cut"; git pull; .\install.cmd
+```
+
+## 跟 Mac 不一样的地方
+
+- 听写的模型约 1.6 GB，用处理器跑，比 Mac 慢，一分钟的片要一两分钟或更久。
+- 导入 iPhone 的 HDR 影片也比较慢。转档的时候已经可以开始剪。
+- 在 GitHub 的 Windows 机器上从安装到导出整套测过，还没有在各种牌子的电脑上试。遇到问题把画面上的字贴给 Claude 或 Codex。
+
+# 装好之后
+
+## 让 Claude 或 Codex 帮你剪
+
+用你自己的账号，打开 `my-cut` 这个文件夹就可以，不用 API key。步骤和可以照抄的说法在 [怎么用](USING.md#叫-ai-剪)。
 
 ## 卡住的时候
 
@@ -99,4 +163,4 @@ cd ~/my-cut && git pull && ./install.sh
 
 ## 移除
 
-把「应用程序」里的 MY CUT 丢进垃圾桶，再删掉 `~/my-cut` 和 `~/.mycut`（设定）。你的项目文件夹要不要留自己决定。
+Mac：把「应用程序」里的 MY CUT 丢进垃圾桶，再删掉 `~/my-cut` 和 `~/.mycut`（设定）。Windows：删掉桌面和开始菜单的捷径，再删掉用户文件夹里的 `my-cut` 和 `.mycut`。你的项目文件夹要不要留自己决定。
