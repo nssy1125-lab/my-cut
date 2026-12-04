@@ -119,7 +119,9 @@ async function app<T>(job: object): Promise<T> {
     const bin = packed ? process.execPath : (await import('electron')).default as unknown as string
     const env: NodeJS.ProcessEnv = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    const arg = `--cli=${Buffer.from(JSON.stringify({ ...job, result })).toString('base64url')}`
+    // in a file: Windows has no room for a long command line
+    const arg = `--cli=${path.join(tmp, 'job.json')}`
+    await writeFile(path.join(tmp, 'job.json'), JSON.stringify({ ...job, result }))
     await new Promise<void>((ok, no) => {
       const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
       c.stderr.on('data', (b: Buffer) => {
@@ -132,7 +134,7 @@ async function app<T>(job: object): Promise<T> {
     if (!r.ok) fail(r.error ?? '失败')
     return r as T
   } finally {
-    await rm(tmp, { recursive: true, force: true })
+    await rm(tmp, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 
@@ -147,7 +149,7 @@ const commands: Record<string, () => Promise<void>> = {
     const [w, h] = (flag('size') ?? '1080x1920').split('x').map(Number)
     if (!(w > 0 && h > 0)) fail('--size 写成 1080x1920')
     let name = rest[1] ?? ''
-    if (name.includes('/')) {
+    if (/[\\/]/.test(name)) {
       const at = path.resolve(name)
       if (path.dirname(at) !== path.resolve(config().root)) fail(`项目都放在 ${config().root}，只写名字就好：mycut new ${path.basename(at)}`)
       name = path.basename(at)

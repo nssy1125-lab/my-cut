@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '../server/http'
 import type { ExportOptions } from '../server/finish'
 import type { CardJob } from '../server/cards'
-import { ENV, tool } from '../server/media'
+import { ENV, HOW, MAC, rename, tool } from '../server/os'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { rename, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const job = process.argv.find((a) => a.startsWith('--cli='))?.slice(6)
@@ -41,10 +42,10 @@ async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
 async function film(j: CardJob) {
   const w = new BrowserWindow({ show: false, width: 1080, height: 1920, transparent: true, frame: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
   const ff = tool('ffmpeg')
-  if (!ff) throw new Error('找不到 ffmpeg。请先安装（终端机：brew install ffmpeg）')
+  if (!ff) throw new Error(`找不到 ffmpeg。请先安装（终端机：${HOW.ffmpeg}）`)
   const tmp = j.out.replace(/(\.\w+)$/, `.tmp-${process.pid}$1`)
   const enc = ['-vf', `scale=out_color_matrix=bt709:out_range=tv,format=${j.alpha ? 'yuva444p10le' : 'yuv420p'}`, ...(j.alpha ? ['-c:v', 'prores_ks', '-profile:v', '4444', '-vendor', 'apl0'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '14']), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
-  const c = spawn(ff, ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(j.fps), '-i', '-', ...enc, tmp], { env: ENV, stdio: ['pipe', 'ignore', 'pipe'] })
+  const c = spawn(ff, ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(j.fps), '-i', '-', ...enc, tmp], { env: ENV, windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] })
   let log = ''
   c.stderr.on('data', (b: Buffer) => (log += b))
   c.stdin.on('error', () => {})
@@ -89,7 +90,7 @@ async function start(wanted: number) {
 }
 
 function open() {
-  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 }, title: 'MY CUT', webPreferences: web })
+  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', ...(MAC ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } } : { autoHideMenuBar: true, icon: path.join(here, '..', 'build', 'icon.png') }), title: 'MY CUT', webPreferences: web })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -104,7 +105,7 @@ function open() {
 function menu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      ...(MAC ? [{ role: 'appMenu' as const }] : []),
       // undo, copy and delete belong to the editor itself, so only text fields get the system ones
       { label: '编辑', submenu: [{ role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }] },
       { label: '显示', submenu: [{ role: 'reload', label: '重新载入' }, { role: 'toggleDevTools', label: '开发者工具' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全屏' }] },
@@ -143,14 +144,14 @@ if (job) {
   app.on('window-all-closed', () => {}) // stay until the answer is written
   // its own profile: the window may be open at the same time
   app.setPath('userData', path.join(app.getPath('temp'), `mycut-cli-${process.pid}`))
-  void app.whenReady().then(() => cli(JSON.parse(Buffer.from(job, 'base64url').toString())))
+  void app.whenReady().then(() => cli(JSON.parse(readFileSync(job, 'utf8'))))
 } else if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
     if (win?.isMinimized()) win.restore()
     win ? win.focus() : open()
   })
-  app.on('window-all-closed', () => process.platform !== 'darwin' && app.quit())
+  app.on('window-all-closed', () => !MAC && app.quit())
   app.on('activate', () => !win && port && open())
   void app
     .whenReady()

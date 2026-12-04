@@ -74,8 +74,10 @@ export class Editor {
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {
+      const had = this.state.derived[id]
       this.put({ derived: { ...this.state.derived, [id]: d } })
-      if (d.state !== 'working') this.player?.set(this.heard(), this.state.derived)
+      // the sound is there before the picture
+      if (d.state !== 'working' || d.audio !== had?.audio || d.raw !== had?.raw) this.player?.set(this.heard(), this.state.derived)
     })
     on<{ etag: string; by: string }>('saved', (d) => d.by !== CLIENT && void this.outside(d.etag))
     on<{ etag: string }>('file', (d) => void this.outside(d.etag))

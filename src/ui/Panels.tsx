@@ -174,7 +174,7 @@ function Library({ ed, l, find }: { ed: Editor; l: Lib; find: string }) {
                 <div key={f.file} className="asset" draggable onDragStart={(e) => startDrag(e, { file: f.file, name: f.name, kind: 'video' })} onDoubleClick={() => void add(f.file)} title={f.name}>
                   <LazyVideo src={`/api/library-file?f=${q(f.file)}`} image={/\.(png|jpe?g|webp|gif)$/i.test(f.file)} />
                   <div className="acts"><button disabled={!!busy} title="加到播放头的位置" onClick={() => void add(f.file)}><Icon n="plus" size={14} /></button></div>
-                  <div className="name">{f.name.split('/').at(-1)}</div>
+                  <div className="name">{f.name.split(/[\\/]/).at(-1)}</div>
                 </div>
               ))}
             </div>
@@ -289,8 +289,8 @@ function WordsPanel({ ed }: { ed: Editor }) {
         {missing.map((a) => {
           const d = derived[a.id]
           return (
-            <button key={a.id} className="wide primary" disabled={d?.transcribing || d?.state !== 'ready'} onClick={() => void listen(a)}>
-              <Icon n="words" /> {d?.transcribing ? `正在听写 ${a.name}…` : d?.state !== 'ready' ? `${a.name} 处理中…` : `听写 ${a.name}`}
+            <button key={a.id} className="wide primary" disabled={d?.transcribing || !d?.audio} onClick={() => void listen(a)}>
+              <Icon n="words" /> {d?.transcribing ? `正在听写 ${a.name}…` : !d?.audio ? `${a.name} 处理中…` : `听写 ${a.name}`}
             </button>
           )
         })}

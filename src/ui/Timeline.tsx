@@ -508,7 +508,7 @@ export function Timeline({ ed }: { ed: Editor }) {
     const x0 = e.clientX - r.left
     const y0 = e.clientY - r.top
     if (x0 < HEAD) return
-    const keepSel = e.shiftKey || e.metaKey ? ed.state.sel : []
+    const keepSel = e.shiftKey || e.metaKey || e.ctrlKey ? ed.state.sel : []
     const t0 = timeAt(e.clientX)
     follow(
       e,

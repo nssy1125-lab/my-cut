@@ -2,10 +2,11 @@
 // sound, this brings the sound to its loudness and writes the files.
 
 import { existsSync } from 'node:fs'
-import { mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isText, type Project } from '../shared/model'
 import { ffmpeg, measure, probe } from './media'
+import { rename } from './os'
 import { Refused } from './store'
 
 export interface ExportOptions {

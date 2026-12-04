@@ -3,7 +3,7 @@
 // a library folder or the font folders.
 
 import { createReadStream, createWriteStream, existsSync, watch, type FSWatcher } from 'node:fs'
-import { mkdir, readdir, rename, stat, unlink } from 'node:fs/promises'
+import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -11,7 +11,9 @@ import { execFile } from 'node:child_process'
 import { check, type Project } from '../shared/model'
 import { finish, type ExportOptions } from './finish'
 import { fonts } from './fonts'
-import { assetFor, ensure, setWords, stretch, tool, transcribe, type Derived } from './media'
+import { canListen } from './listen'
+import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, type Derived } from './media'
+import { HOW, MAC, rename, tool, WIN } from './os'
 import { config, create, FILE, inside, list, projectDir, read, Refused, saveConfig, write } from './store'
 
 const TYPES: Record<string, string> = {
@@ -73,7 +75,12 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
   const emit = (dir: string, event: string, data: unknown) => {
     for (const r of listeners.get(dir) ?? []) r.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   }
-  const derive = (dir: string, p: Project) => ensure(dir, p, (id, d) => emit(dir, 'derived', { id, d }))
+  // an asset is asked for before the project with it is saved
+  const sources = new Map<string, string>()
+  const derive = (dir: string, p: Project) => {
+    for (const a of Object.values(p.assets)) if (a.kind === 'video') sources.set(`${dir}\0${a.id}`, sourceOf(dir, a))
+    return ensure(dir, p, (id, d) => emit(dir, 'derived', { id, d }))
+  }
   const exportsDir = (dir: string) => path.join(dir, '.cut', 'export')
   const part = (dir: string, job: string, what: string) => {
     if (!/^[a-z0-9]{6,40}$/.test(job) || !['video.mp4', 'mix.wav', 'nobgm.wav'].includes(what)) throw new Refused('导出编号不对')
@@ -113,7 +120,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
     const route = `${get ? 'GET' : req.method} ${at.slice(5)}`
     switch (route) {
       case 'GET home':
-        return json({ app: 'my-cut', config: config(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: !!tool('uvx') && process.arch === 'arm64' && process.platform === 'darwin' } })
+        return json({ app: 'my-cut', config: config(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
       case 'POST config':
         return json(await saveConfig(await body(req)))
       case 'POST pick-folder':
@@ -168,6 +175,13 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         const d = dir()
         const f = path.resolve(d, u.searchParams.get('f') ?? '')
         if (!['.cut', 'media', 'out'].some((s) => inside(path.join(d, s), f))) throw new Refused('不能看这个文件', 403)
+        return sendFile(req, res, f, 'no-cache')
+      }
+      case 'GET source': {
+        // the original, to look at while its playing copy is being made
+        const d = dir()
+        const f = sources.get(`${d}\0${u.searchParams.get('asset')}`)
+        if (!f) throw new Refused('没有这个素材', 404)
         return sendFile(req, res, f, 'no-cache')
       }
       case 'POST import': {
@@ -270,8 +284,9 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       case 'POST reveal': {
         const f = path.resolve((await body<{ path: string }>(req)).path ?? '')
         if (!inside(path.resolve(config().root), f) || !existsSync(f)) throw new Refused('没有这个文件', 404)
-        if (process.platform === 'darwin') execFile('/usr/bin/open', ['-R', f])
-        else if (process.platform === 'win32') execFile('explorer', [`/select,${f}`])
+        if (MAC) execFile('/usr/bin/open', ['-R', f])
+        // explorer reads its own command line and answers 1 when all is well
+        else if (WIN) execFile('explorer.exe', [`/select,"${f}"`], { windowsVerbatimArguments: true }, () => {})
         return json({ ok: true })
       }
       case 'PUT cover':

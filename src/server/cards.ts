@@ -3,9 +3,10 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { rename } from './os'
 import { Refused } from './store'
 
 export const STYLES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'styles')

@@ -39,7 +39,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
         </div>
       </header>
       {bad && <p className="warn">{bad}</p>}
-      {h && !h.tools.ffmpeg && <p className="warn">这台电脑还没有 ffmpeg，影片处理不了。打开「终端机」，贴上 <code>brew install ffmpeg</code> 按 Enter，装好后重新打开 MY CUT。</p>}
+      {h && !h.tools.ffmpeg && <p className="warn">这台电脑还没有 ffmpeg，影片处理不了。打开「终端机」，贴上 <code>{h.tools.how.ffmpeg}</code> 按 Enter，装好后重新打开 MY CUT。</p>}
       <div className="cards">
         {h?.projects.map((p) => <Card key={p.folder} p={p} open={() => open(p.folder)} />)}
       </div>
@@ -147,11 +147,11 @@ function Settings({ h, close }: { h: HomeData; close: () => void }) {
             () => void save({ libraries: c.libraries.filter((x) => x.id !== l.id) }),
           ),
         )}
-        <button onClick={() => void pick((p) => void save({ libraries: [...c.libraries, { id: `l${Date.now().toString(36)}`, name: p.split('/').at(-1) ?? '资料夹', path: p, kind: /sfx|音效/i.test(p) ? 'sfx' : /music|bgm|音乐/i.test(p) ? 'music' : 'video' }] }))}><Icon n="plus" size={13} /> 加资料夹</button>
+        <button onClick={() => void pick((p) => void save({ libraries: [...c.libraries, { id: `l${Date.now().toString(36)}`, name: p.split(/[\\/]/).at(-1) ?? '资料夹', path: p, kind: /sfx|音效/i.test(p) ? 'sfx' : /music|bgm|音乐/i.test(p) ? 'music' : 'video' }] }))}><Icon n="plus" size={13} /> 加资料夹</button>
         <h3>字体文件夹</h3>
         {c.fonts.map((f) => row(f, null, () => void save({ fonts: c.fonts.filter((x) => x !== f) })))}
         <button onClick={() => void pick((p) => void save({ fonts: [...new Set([...c.fonts, p])] }))}><Icon n="plus" size={13} /> 加字体文件夹</button>
-        <p className="tip">自动听写：{h.tools.words ? '可以用（在这台电脑上跑，不上传）' : '还不能用。要 Apple 芯片的 Mac，并在终端机装 uv（brew install uv）'}</p>
+        <p className="tip">自动听写：{h.tools.words ? '可以用（在这台电脑上跑，不上传）' : `还不能用，要在终端机装 uv（${h.tools.how.uv}）`}</p>
         {bad && <p className="warn">{bad}</p>}
         <div className="buttons"><button className="primary" onClick={close}>完成</button></div>
       </div>

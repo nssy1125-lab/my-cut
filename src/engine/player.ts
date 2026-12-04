@@ -25,9 +25,12 @@ export class Media {
   ) {}
 
   url(asset: string): string | null {
-    const f = this.derived[asset]?.play
-    return f ? `${fileUrl(this.folder, f)}&v=${this.derived[asset].stamp}` : null
+    const d = this.derived[asset]
+    if (d?.play && d.state === 'ready') return `${fileUrl(this.folder, d.play)}&v=${d.stamp}`
+    return this.draft(asset) ? `/api/source?p=${encodeURIComponent(this.folder)}&asset=${encodeURIComponent(asset)}` : null
   }
+  /** its playing copy is still being made: the original itself is shown, roughly right */
+  draft = (asset: string) => this.derived[asset]?.state === 'working' && !!this.derived[asset].raw
   image(asset: string): Promise<void> {
     const u = this.url(asset)
     if (!u) return Promise.resolve()
@@ -86,6 +89,13 @@ export function pictureOf(media: Media, c: MediaClip, p: Project, sample: VideoS
     return b ? { src: b, key: `${c.asset}${media.derived[c.asset]?.stamp}`, w: b.width, h: b.height } : null
   }
   if (!sample) return null
+  if (media.draft(c.asset)) {
+    // as it comes out of a camera: turned, large, in other colours
+    const k = Math.min(1, Math.max(p.width / sample.displayWidth, p.height / sample.displayHeight))
+    const cv = new OffscreenCanvas(Math.round(sample.displayWidth * k), Math.round(sample.displayHeight * k))
+    sample.draw(cv.getContext('2d', { alpha: false })!, 0, 0, cv.width, cv.height)
+    return { src: cv, key: `${c.asset}~${sample.timestamp}`, w: cv.width, h: cv.height }
+  }
   const f = sample.toVideoFrame()
   open.push(f)
   return { src: f, key: `${c.asset}@${sample.timestamp}`, w: sample.displayWidth, h: sample.displayHeight }
@@ -186,7 +196,10 @@ export class Player {
             .map(async (c) => {
               const u = this.media.url(c.asset)
               if (p.assets[c.asset]?.kind === 'image') await this.media.image(c.asset)
-              else if (u) got.set(c.id, (await (await sinkFor(u))?.getSample(sourceTime(p, c, k))) ?? null)
+              else if (u) {
+                const s = sinkFor(u).then((x) => x?.getSample(sourceTime(p, c, k)))
+                got.set(c.id, (await (this.media.draft(c.asset) ? s.catch(() => null) : s)) ?? null)
+              }
             }),
         )
         if (!this.playing) this.draw(p, k, (c) => got.get(c.id) ?? null)

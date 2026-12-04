@@ -29,7 +29,7 @@ export interface Home {
   config: Config
   projects: ProjectInfo[]
   native: boolean
-  tools: { ffmpeg: boolean; words: boolean }
+  tools: { ffmpeg: boolean; words: boolean; how: { ffmpeg: string; uv: string } }
 }
 export interface Opened {
   project: Project

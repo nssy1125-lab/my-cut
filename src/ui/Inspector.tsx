@@ -5,6 +5,7 @@ import { covered } from '../engine/safe'
 import { levelOf } from '../shared/level'
 import { api } from './api'
 import { Icon } from './icons'
+import { keys, MAC } from './keys'
 import { fixHl } from './Panels'
 import { styleName, useEd, type Editor } from './store'
 import { stamp, timecode } from './Timeline'
@@ -162,7 +163,7 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
 
 // ---------- text ----------
 
-const SYSTEM_FONTS = ['PingFang SC', 'Songti SC', 'Kaiti SC', 'Heiti SC', 'Helvetica Neue', 'Arial', 'Georgia']
+const SYSTEM_FONTS = !MAC ? ['Microsoft YaHei', 'SimSun', 'KaiTi', 'SimHei', 'Segoe UI', 'Arial', 'Georgia'] : ['PingFang SC', 'Songti SC', 'Kaiti SC', 'Heiti SC', 'Helvetica Neue', 'Arial', 'Georgia']
 let fontList: Promise<string[]> | null = null
 const useFonts = () => {
   const [f, set] = useState<string[]>(SYSTEM_FONTS)
@@ -295,7 +296,7 @@ function FilmSettings({ ed, p }: { ed: Editor; p: Project }) {
       </Sec>
       <Sec title="快捷键" shut>
         <dl className="keys">
-          {[['空格', '播放 / 暂停'], ['S 或 ⌘B', '在播放头分割'], ['Q / W', '剪掉播放头左边 / 右边'], ['Delete', '删除选中的'], ['← →', '前后一格（按住 Shift 一秒）'], ['↑ ↓', '跳到上 / 下一个剪接点'], ['⌘Z / ⇧⌘Z', '撤销 / 重做'], ['⌘C ⌘V ⌘D', '复制、粘贴、再来一份'], ['⌘A', '全选'], ['M', '加备注'], ['N', '吸附开关'], ['＋ − / ⇧Z', '时间轴放大缩小 / 全部显示'], ['⌘E', '导出']].map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{v}</dd></div>))}
+          {[['空格', '播放 / 暂停'], ['S 或 ⌘B', '在播放头分割'], ['Q / W', '剪掉播放头左边 / 右边'], ['Delete', '删除选中的'], ['← →', '前后一格（按住 Shift 一秒）'], ['↑ ↓', '跳到上 / 下一个剪接点'], ['⌘Z / ⇧⌘Z', '撤销 / 重做'], ['⌘C ⌘V ⌘D', '复制、粘贴、再来一份'], ['⌘A', '全选'], ['M', '加备注'], ['N', '吸附开关'], ['＋ − / ⇧Z', '时间轴放大缩小 / 全部显示'], ['⌘E', '导出']].map(([k, v]) => (<div key={k}><dt>{keys(k)}</dt><dd>{v}</dd></div>))}
         </dl>
       </Sec>
     </>

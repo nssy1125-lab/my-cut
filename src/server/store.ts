@@ -5,9 +5,10 @@
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { rename, WIN } from './os'
 import { allStyles, check, duration, newProject, type Project } from '../shared/model'
 
 export const FILE = 'cut.json'
@@ -32,7 +33,7 @@ const HOME_DIR = process.env.MYCUT_HOME || path.join(os.homedir(), '.mycut')
 const configFile = () => path.join(HOME_DIR, 'config.json')
 
 export function config(): Config {
-  const base: Config = { root: path.join(os.homedir(), 'Movies', 'MY CUT'), libraries: [], fonts: [] }
+  const base: Config = { root: path.join(os.homedir(), WIN ? 'Videos' : 'Movies', 'MY CUT'), libraries: [], fonts: [] }
   try {
     return { ...base, ...(JSON.parse(readFileSync(configFile(), 'utf8')) as Partial<Config>) }
   } catch {

@@ -5,6 +5,7 @@ import { exportFilm } from '../engine/export'
 import { api, type ExportOptions } from './api'
 import { Icon } from './icons'
 import { addNote, Inspector } from './Inspector'
+import { keys, MAC } from './keys'
 import { Panels } from './Panels'
 import { Stage } from './Stage'
 import { clipsOf, useEd, type Editor } from './store'
@@ -160,8 +161,8 @@ function ToolBar({ ed }: { ed: Editor }) {
   const [snap, sel, pps, undo, redo] = useEd(ed, (s) => [s.snap, s.sel, s.pps, s.canUndo, s.canRedo] as const)
   return (
     <div className="toolbar">
-      <button disabled={!undo} title="撤销 (⌘Z)" onClick={() => ed.undo()}><Icon n="undo" /></button>
-      <button disabled={!redo} title="重做 (⇧⌘Z)" onClick={() => ed.redo()}><Icon n="redo" /></button>
+      <button disabled={!undo} title={`撤销 (${keys('⌘Z')})`} onClick={() => ed.undo()}><Icon n="undo" /></button>
+      <button disabled={!redo} title={`重做 (${keys('⇧⌘Z')})`} onClick={() => ed.redo()}><Icon n="redo" /></button>
       <button title="在播放头分割 (S)" onClick={() => doSplit(ed)}><Icon n="split" /></button>
       <button title="剪掉播放头左边 (Q)" onClick={() => doTrim(ed, 'l')}><Icon n="cutL" /></button>
       <button title="剪掉播放头右边 (W)" onClick={() => doTrim(ed, 'r')}><Icon n="cutR" /></button>
@@ -227,7 +228,7 @@ function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
                 <li key={f.path}>
                   <div>
                     <b>{f.what}</b>
-                    <small>{f.path.split('/').at(-1)}，{(f.bytes / 1e6).toFixed(1)} MB{f.lufs !== undefined && f.lufs > -60 ? `，响度 ${f.lufs} LUFS` : ''}</small>
+                    <small>{f.path.split(/[\\/]/).at(-1)}，{(f.bytes / 1e6).toFixed(1)} MB{f.lufs !== undefined && f.lufs > -60 ? `，响度 ${f.lufs} LUFS` : ''}</small>
                   </div>
                   <button onClick={() => void ed.tryIt(() => api('reveal', { json: { path: f.path } }))}><Icon n="folder" /> 在文件夹显示</button>
                 </li>
@@ -275,7 +276,7 @@ function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
         <div className="pick">{[15, 30, 60].map((s) => <button key={s} className={seconds === s ? 'on' : ''} onClick={() => setSeconds(s)}>{s} 秒</button>)}</div>
         <h3>画面</h3>
         <div className="pick"><button className={story ? '' : 'on'} onClick={() => setStory(false)}>整个 App</button><button className={story ? 'on' : ''} onClick={() => setStory(true)}>直式（Story）</button></div>
-        <p className="tip">要录下来：先按 ⇧⌘5 开始录屏幕，再按开始。按 Esc 回到项目。</p>
+        <p className="tip">要录下来：先{MAC ? '按 ⇧⌘5' : '用 Win + G 或 OBS'} 开始录屏幕，再按开始。按 Esc 回到项目。</p>
         <div className="buttons">
           <button onClick={close}>取消</button>
           <button className="primary" onClick={() => void start()}>开始</button>

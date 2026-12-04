@@ -10,7 +10,7 @@ export function sinkFor(url: string): Promise<VideoSampleSink | null> {
     s = (async () => {
       const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(url, { maxCacheSize: 96 << 20 }) })
       const track = await input.getPrimaryVideoTrack()
-      return track ? new VideoSampleSink(track) : null
+      return track && (await track.canDecode()) ? new VideoSampleSink(track) : null
     })()
     s.catch(() => sinks.delete(url))
     sinks.set(url, s)
