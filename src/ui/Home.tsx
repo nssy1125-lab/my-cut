@@ -1,14 +1,9 @@
 import { useEffect, useState } from 'react'
 import { fileUrl } from '../engine/player'
 import { api, type Home as HomeData, type ProjectInfo } from './api'
+import { SIZES } from '../shared/lines'
 import { Icon } from './icons'
 
-const SIZES: [string, string, number, number][] = [
-  ['9:16', 'Reels、Shorts', 1080, 1920],
-  ['4:5', 'IG 贴文', 1080, 1350],
-  ['1:1', '方形', 1080, 1080],
-  ['16:9', 'YouTube', 1920, 1080],
-]
 const ago = (t: number) => {
   const m = (Date.now() - t) / 60000
   if (m < 1) return '刚刚'
@@ -62,7 +57,7 @@ function Card({ p, open }: { p: ProjectInfo; open: () => void }) {
         {p.poster ? <img src={`${fileUrl(p.folder, '.cut/poster.jpg')}&v=${p.poster}`} alt="" /> : <Icon n="film" size={28} />}
       </div>
       <b>{p.name}</b>
-      <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.updated ? ago(p.updated) : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
+      <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.lines > 1 ? `${p.lines} 条时间线，` : ''}{p.updated ? ago(p.updated) : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
     </button>
   )
 }

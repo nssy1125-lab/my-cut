@@ -4,7 +4,8 @@
 import { useRef, useSyncExternalStore } from 'react'
 import { Player } from '../engine/player'
 import { allStyles, ON_WHITE, accepts, CAPTION_STYLE, duration, end, findClip, insert, isMedia, isText, MIN_FRAMES, q as whole, uid, type Asset, type Clip, type MediaClip, type Project, type TextClip, type Track } from '../shared/model'
-import { api, ApiError, CLIENT, openProject, q, type Derived, type Imported, type Opened } from './api'
+import { api, ApiError, CLIENT, openProject, q, type Derived, type Imported, type LineInfo, type Opened } from './api'
+import { coverFile, type Line } from '../shared/lines'
 import { land, type Spot } from '../shared/rows'
 import type { Look } from '../shared/look'
 import { cover, loadFonts, poster } from './render'
@@ -17,7 +18,10 @@ export interface Toast {
 export type Saving = 'saved' | 'waiting' | 'saving' | 'conflict' | 'failed'
 
 export interface State {
+  /** the open timeline, as if it were the only one */
   p: Project
+  line: Line
+  lines: LineInfo[]
   derived: Record<string, Derived>
   sel: string[]
   playing: boolean
@@ -41,6 +45,21 @@ export interface State {
 
 let toastId = 0
 
+/** a timeline that is not open now: how it was left */
+interface Left {
+  own: string
+  p: Project
+  past: Project[]
+  future: Project[]
+  time: number
+  sel: string[]
+}
+/** a saved version is told by what the timeline looks like and what the file looks like */
+const ownOf = (etag: string) => etag.split('-')[0]
+const lastKey = (folder: string) => `mycut-line-${folder}`
+/** the newest name and files in an older version */
+const shared = (x: Project, now: Project): Project => ({ ...x, name: now.name, assets: { ...now.assets, ...x.assets } })
+
 export class Editor {
   readonly folder: string
   readonly dir: string
@@ -60,6 +79,9 @@ export class Editor {
   private dirty = false
   private events: EventSource
   clipboard: { clip: Clip; track: string; at: number }[] = []
+  private left = new Map<string, Left>()
+  /** zoom and place of each timeline */
+  views = new Map<string, { pps: number; x: number; y: number }>()
   exportSteps = new Map<string, (step: string, f: number) => void>()
 
   /** only for looking at: nothing is saved or taken over from outside */
@@ -70,7 +92,7 @@ export class Editor {
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
-    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
+    this.state = { p: o.project, line: o.line, lines: o.lines, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {
@@ -87,8 +109,11 @@ export class Editor {
     window.addEventListener('beforeunload', this.leaving)
   }
 
-  static async open(folder: string, demo = false): Promise<Editor> {
-    const [o] = await Promise.all([openProject(folder), loadFonts()])
+  static async open(folder: string, demo = false, tl = ''): Promise<Editor> {
+    const last = tl || (localStorage.getItem(lastKey(folder)) ?? '')
+    // the timeline that was open last may be gone
+    const load = openProject(folder, last).catch((e) => (last ? openProject(folder) : Promise.reject(e as Error)))
+    const [o] = await Promise.all([load, loadFonts()])
     return new Editor(folder, o, demo)
   }
 
@@ -101,7 +126,7 @@ export class Editor {
   private pictured: Project | null = null
   async picture() {
     const p = this.state.p
-    if (p === this.pictured) return
+    if (p === this.pictured || this.state.line.id !== this.state.lines[0].id) return
     this.pictured = p
     // without it the first page only shows an icon
     await poster(this.folder, p, this.state.derived).catch(() => {})
@@ -240,8 +265,10 @@ export class Editor {
       this.dirty = false
       this.put({ saving: 'saving' })
       try {
-        const r = await api<{ etag: string }>(`project?p=${q(this.folder)}&etag=${this.etag}`, { method: 'PUT', json: this.state.p })
-        this.etag = r.etag
+        const r = await api<{ etag: string; merged: boolean }>(`project?p=${q(this.folder)}&tl=${this.state.line.id}&etag=${this.etag}`, { method: 'PUT', json: this.state.p })
+        // something else in the file had changed: this window has not seen that yet
+        this.etag = r.merged ? `${ownOf(r.etag)}-old` : r.etag
+        if (r.merged) setTimeout(() => void this.outside(r.etag))
         this.put({ saving: this.dirty ? 'waiting' : 'saved' })
       } catch (e) {
         this.dirty = true
@@ -259,10 +286,28 @@ export class Editor {
     if (this.demo) return
     if (this.busy) await this.busy
     if (etag === this.etag || this.state.saving === 'conflict') return
-    const o = await openProject(this.folder).catch(() => null)
-    if (!o || o.etag === this.etag) return
+    const { line } = this.state
+    const o = await openProject(this.folder, line.id).catch((e) => (e instanceof ApiError && e.status === 404 ? openProject(this.folder).catch(() => null) : null))
+    if (!o || this.state.line.id !== line.id || o.etag === this.etag) return
+    if (o.line.id !== line.id) {
+      this.left.delete(line.id)
+      this.land(o)
+      return this.toast(`「${line.name}」在别的地方被删掉了`)
+    }
+    if (this.busy) return void this.outside(etag)
+    if (ownOf(o.etag) === ownOf(this.etag)) return this.beside(o)
     if (this.dirty) return void this.put({ saving: 'conflict' })
     this.take(o)
+  }
+  /** something changed, but not on this timeline */
+  private beside(o: Opened) {
+    this.etag = o.etag
+    const was = this.state.p
+    const p = { ...was, name: this.dirty ? was.name : o.project.name, assets: this.dirty ? { ...o.project.assets, ...was.assets } : o.project.assets }
+    this.past = this.past.map((x) => shared(x, p))
+    this.future = this.future.map((x) => shared(x, p))
+    this.put({ lines: o.lines, line: o.line, derived: { ...this.state.derived, ...o.derived } })
+    if (JSON.stringify([was.name, was.assets]) !== JSON.stringify([p.name, p.assets])) this.show(p, false)
   }
   private take(o: Opened) {
     this.etag = o.etag
@@ -270,18 +315,93 @@ export class Editor {
     this.future = []
     this.mergeKey = ''
     this.dirty = false
-    this.put({ derived: { ...this.state.derived, ...o.derived }, saving: 'saved', outside: Date.now() })
+    this.put({ derived: { ...this.state.derived, ...o.derived }, line: o.line, lines: o.lines, saving: 'saved', outside: Date.now() })
     this.show(o.project, false)
     this.toast('项目在外面被改了，已经载入新版本（按撤销可以回到刚才）')
   }
   async resolve(whose: 'mine' | 'theirs') {
     await this.tryIt(async () => {
-      const o = await openProject(this.folder)
+      const o = await openProject(this.folder, this.state.line.id)
       if (whose === 'theirs') return this.take(o)
       // theirs stays in .cut/history
       this.etag = o.etag
       this.put({ saving: 'waiting' })
       await this.save()
+    })
+  }
+
+  // ---------- timelines ----------
+  /** saved, so that another timeline can be opened or the list changed */
+  private async settle(): Promise<boolean> {
+    this.player?.pause()
+    await this.flush()
+    if (!this.dirty) return true
+    this.toast(this.state.saving === 'conflict' ? '两边都改了，先在上面选要留哪一版' : `还没存到，先不能切换：${this.state.saveError}`, true)
+    return false
+  }
+  /** put another timeline on the table; the open one is kept as it is */
+  private land(o: Opened) {
+    const { line, p, sel } = this.state
+    if (line.id !== o.line.id && o.lines.some((l) => l.id === line.id)) this.left.set(line.id, { own: ownOf(this.etag), p, past: this.past, future: this.future, time: this.time, sel })
+    const had = this.left.get(o.line.id)
+    // changed by somebody else meanwhile: one undo goes back to how it was left
+    const past = had ? (had.own === ownOf(o.etag) ? had.past : [...had.past, had.p]) : []
+    this.past = past.map((x) => shared(x, o.project))
+    this.future = had && had.own === ownOf(o.etag) ? had.future.map((x) => shared(x, o.project)) : []
+    this.mergeKey = ''
+    this.etag = o.etag
+    this.dirty = false
+    localStorage.setItem(lastKey(this.folder), o.line.id)
+    this.put({ line: o.line, lines: o.lines, derived: { ...this.state.derived, ...o.derived }, sel: had?.sel ?? [], solo: [], saving: 'saved' })
+    this.show(o.project, false)
+    this.seek(had?.time ?? 0)
+  }
+  /** one at a time: a second click while one is being opened counts after it */
+  private turn: Promise<unknown> = Promise.resolve()
+  private inTurn<T>(f: () => Promise<T>): Promise<T | undefined> {
+    const next = this.turn.then(() => this.tryIt(f))
+    this.turn = next
+    return next
+  }
+  go(id: string) {
+    return this.inTurn(async () => {
+      if (id === this.state.line.id) return
+      if (this.state.line.id === this.state.lines[0].id) void this.picture()
+      let o: Opened
+      do {
+        if (!(await this.settle())) return
+        o = await openProject(this.folder, id)
+      } while (this.dirty)
+      this.land(o)
+    })
+  }
+  /** `from`: which one to copy; none = an empty timeline */
+  addLine(x: { from?: string; name?: string; width?: number; height?: number }) {
+    return this.inTurn(async () => {
+      if (!(await this.settle())) return
+      const o = await api<Opened>(`timelines?p=${q(this.folder)}`, { json: { do: 'add', ...x } })
+      this.land(o)
+      this.toast(`已新建「${o.line.name}」${x.from ? '，改这条不会动到原来那条' : ''}`)
+    })
+  }
+  renameLine(id: string, name: string) {
+    return this.inTurn(async () => {
+      if (!name.trim() || this.state.lines.find((l) => l.id === id)?.name === name.trim()) return
+      const o = await api<Opened>(`timelines?p=${q(this.folder)}`, { json: { do: 'rename', id, name } })
+      this.put({ lines: o.lines, line: o.lines.find((l) => l.id === this.state.line.id) ?? this.state.line })
+      await this.outside(o.etag)
+    })
+  }
+  dropLine(id: string) {
+    return this.inTurn(async () => {
+      if (!(await this.settle())) return
+      const { name } = this.state.lines.find((l) => l.id === id)!
+      const o = await api<Opened>(`timelines?p=${q(this.folder)}`, { json: { do: 'delete', id } })
+      this.left.delete(id)
+      this.views.delete(id)
+      if (id === this.state.line.id) this.land(o)
+      else await this.outside(o.etag)
+      this.toast(`已删除「${name}」`)
     })
   }
 
@@ -360,9 +480,11 @@ export class Editor {
   async setCover() {
     await this.tryIt(async () => {
       const t = this.time
-      await cover(this.folder, this.state.p, this.state.derived, t)
+      const { id } = this.state.line
+      await cover(this.folder, this.state.p, this.state.derived, t, id)
+      if (id !== this.state.line.id) return
       this.edit((p) => ({ ...p, cover: t }))
-      this.toast('这一格当封面了，图片存在项目的 out/封面.jpg')
+      this.toast(`这一格当封面了，图片存在项目的 out/${coverFile(id)}`)
     })
   }
   addText(style: string, text: string, sub?: string) {

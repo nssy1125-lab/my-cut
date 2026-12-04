@@ -12,6 +12,8 @@ const here = () => {
   const m = location.hash.match(/^#\/p\/([^?]+)/)
   return m ? decodeURIComponent(m[1]) : null
 }
+/** #/p/<project>?tl=2 opens that timeline */
+const lineOf = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tl') ?? ''
 const replayOf = (): ReplayOptions | null => {
   const s = new URLSearchParams(location.hash.split('?')[1] ?? '')
   return s.has('replay') ? { seconds: Math.min(300, Math.max(5, +s.get('replay')! || 30)), story: s.has('story'), hold: s.has('hold') } : null
@@ -27,6 +29,8 @@ function App() {
   useEffect(() => {
     const f = () => {
       setFolder(here())
+      const e = open.current
+      if (e && !e.demo && e.folder === here() && lineOf() && !replayOf()) void e.go(lineOf())
       setShow((was) => {
         const now = replayOf()
         return JSON.stringify(now) === JSON.stringify(was) ? was : now
@@ -41,7 +45,7 @@ function App() {
     document.title = folder ? `${folder} - MY CUT` : 'MY CUT'
     setEd(null)
     if (!folder) return
-    void Editor.open(folder, !!show).then(
+    void Editor.open(folder, !!show, lineOf()).then(
       (e) => {
         if (off) return void e.close()
         open.current = e

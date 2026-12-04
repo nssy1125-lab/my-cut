@@ -4,6 +4,7 @@ import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isT
 import { covered } from '../engine/safe'
 import { levelOf } from '../shared/level'
 import { api } from './api'
+import { resize, SIZES } from '../shared/lines'
 import { Icon } from './icons'
 import { keys, MAC } from './keys'
 import { fixHl } from './Panels'
@@ -300,6 +301,9 @@ function FilmSettings({ ed, p }: { ed: Editor; p: Project }) {
       <dl className="facts">
         {[['草稿名称', p.name], ['项目文件夹', ed.folder], ['画面', `${p.width} × ${p.height}`], ['帧率', `${p.fps} 帧/秒`], ['时长', timecode(duration(p), p.fps)]].map(([k, v]) => (<div key={k}><dt>{k}：</dt><dd>{v}</dd></div>))}
       </dl>
+      <div className="pick" role="group" aria-label="画面比例">
+        {SIZES.map(([r, n, w, h]) => <button key={r} className={w === p.width && h === p.height ? 'on' : ''} title={`${n}，${w} × ${h}`} onClick={() => ed.edit((x) => resize(x, w, h))}>{r}</button>)}
+      </div>
       <Sec title="备注" right={<button className="mini" onClick={() => addNote(ed)}>＋ 在播放头加备注</button>}>
         {notes.map((n) => (
           <div key={n.id} className={n.done ? 'noteline done' : 'noteline'}>

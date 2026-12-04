@@ -2,14 +2,15 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RP, type
 import { duration, end, findClip, frame, remove, split, trim, uid, type Project } from '../shared/model'
 import type { ExportResult } from '../server/finish'
 import { exportFilm } from '../engine/export'
-import { api, type ExportOptions } from './api'
+import { filmName, SIZES } from '../shared/lines'
+import { api, openProject, type ExportOptions } from './api'
 import { Icon } from './icons'
 import { addNote, Inspector } from './Inspector'
 import { keys, MAC } from './keys'
 import { Panels } from './Panels'
 import { Stage } from './Stage'
 import { clipsOf, useEd, type Editor } from './store'
-import { Timeline } from './Timeline'
+import { PopMenu, Timeline, type Menu } from './Timeline'
 
 const zoomCmd = (what: string) => window.dispatchEvent(new CustomEvent('mycut-zoom', { detail: what }))
 const atHead = (ed: Editor) => {
@@ -157,6 +158,75 @@ function Conflict({ ed }: { ed: Editor }) {
   )
 }
 
+/** the timelines of this project, like the pages of a notebook */
+function Lines({ ed }: { ed: Editor }) {
+  const [lines, line, p] = useEd(ed, (s) => [s.lines, s.line, s.p] as const)
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const [naming, setNaming] = useState('')
+  const [going, setGoing] = useState('')
+  const below = (e: { currentTarget: Element }) => {
+    const b = e.currentTarget.getBoundingClientRect()
+    return { x: b.left, y: b.bottom + 4 }
+  }
+  const shape = (l: { width: number; height: number }) => SIZES.find(([, , w, h]) => w * l.height === h * l.width)?.[0] ?? `${l.width}×${l.height}`
+  const now = (id: string) => (id === line.id ? p : lines.find((l) => l.id === id)!)
+  const more = (id: string): Menu['items'] => {
+    const l = now(id)
+    return SIZES.filter(([, , w, h]) => w * l.height !== h * l.width).map(([r, n, width, height]) => [`复制成 ${r}（${n}）`, () => void ed.addLine({ from: id, width, height })])
+  }
+  const add = (e: { currentTarget: Element }) => setMenu({ ...below(e), items: [[`复制「${line.name}」，做另一个版本`, () => void ed.addLine({ from: line.id })], ['空白时间线', () => void ed.addLine({})], null, ...more(line.id)] })
+  const options = (id: string, at: { x: number; y: number }) =>
+    setMenu({ ...at, items: [['重命名', () => setNaming(id)], ['复制一条', () => void ed.addLine({ from: id })], ...more(id), ...(lines.length > 1 ? ([null, ['删除', () => setGoing(id)]] as Menu['items']) : [])] })
+  const gone = lines.find((l) => l.id === going)
+  return (
+    <div className="linetabs" role="tablist" aria-label="时间线">
+      <button className="add" title="新建时间线：同一支片的另一个开头，或另一个画面比例" onClick={add}><Icon n="plus" size={13} /> 新建</button>
+      {lines.map((l) => {
+        const on = l.id === line.id
+        return (
+          <div key={l.id} className={on ? 'tab on' : 'tab'} onContextMenu={(e) => { e.preventDefault(); options(l.id, { x: e.clientX, y: e.clientY }) }}>
+            {naming === l.id ? (
+              <input
+                autoFocus
+                defaultValue={l.name}
+                aria-label="时间线名字"
+                maxLength={40}
+                onFocus={(e) => e.target.select()}
+                onBlur={(e) => { setNaming(''); void ed.renameLine(l.id, e.target.value) }}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.nativeEvent.isComposing) return
+                  if (e.key === 'Escape') e.currentTarget.value = l.name
+                  if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+                }}
+              />
+            ) : (
+              <button role="tab" aria-selected={on} title={`${l.name}，${shape(now(l.id))}（双击改名）`} onClick={() => void ed.go(l.id)} onDoubleClick={() => setNaming(l.id)}>
+                {l.name}
+                {lines.some((o) => shape(now(o.id)) !== shape(now(l.id))) && <small>{shape(now(l.id))}</small>}
+              </button>
+            )}
+            <button className="more" title="这条时间线的选项" onClick={(e) => options(l.id, below(e))}><Icon n="lines" size={12} /></button>
+          </div>
+        )
+      })}
+      {menu && <PopMenu menu={menu} close={() => setMenu(null)} />}
+      {gone && (
+        <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && setGoing('')} onKeyDown={(e) => e.key === 'Escape' && setGoing('')}>
+          <div className="dialog" role="dialog" aria-label="删除时间线">
+            <h2>删除「{gone.name}」？</h2>
+            <p className="tip">只删这条时间线，别条和素材都不会动。这一步不能按撤销，真的要找回来，项目的 .cut/history 里会留一份。</p>
+            <div className="buttons">
+              <button autoFocus onClick={() => setGoing('')}>取消</button>
+              <button className="primary" onClick={() => { setGoing(''); void ed.dropLine(gone.id) }}>删除</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ToolBar({ ed }: { ed: Editor }) {
   const [snap, sel, pps, undo, redo] = useEd(ed, (s) => [s.snap, s.sel, s.pps, s.canUndo, s.canRedo] as const)
   return (
@@ -186,11 +256,14 @@ function Toasts({ ed }: { ed: Editor }) {
 
 function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
   const p: Project = useEd(ed, (s) => s.p)
+  const [line, lines] = useEd(ed, (s) => [s.line, s.lines] as const)
+  const [all, setAll] = useState(false)
+  const first = filmName(p.name, line, lines)
   const [o, setO] = useState<ExportOptions>(() => {
     try {
-      return { nobgm: false, share: true, srt: false, ...(JSON.parse(localStorage.getItem('mycut-export') ?? '{}') as ExportOptions), name: p.name }
+      return { nobgm: false, share: true, srt: false, ...(JSON.parse(localStorage.getItem('mycut-export') ?? '{}') as ExportOptions), name: first }
     } catch {
-      return { share: true, name: p.name }
+      return { share: true, name: first }
     }
   })
   const [now, setNow] = useState<{ step: string; f: number } | null>(null)
@@ -206,11 +279,26 @@ function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
     setBad('')
     setDone(null)
     ed.player?.pause()
-    const say = (step: string, f: number) => setNow({ step, f })
+    let before = ''
+    const say = (step: string, f: number) => setNow({ step: before + step, f })
     ed.exportSteps.set('now', say)
+    const out: ExportResult = { files: [], warnings: [] }
     try {
       await ed.flush()
-      setDone(await exportFilm(ed.folder, ed.state.p, ed.state.derived, { ...o, nobgm: o.nobgm && hasMusic }, say, () => stop.current))
+      const todo = all ? lines : [line]
+      for (const [i, l] of todo.entries()) {
+        const x = l.id === line.id ? { project: ed.state.p, derived: ed.state.derived } : await openProject(ed.folder, l.id)
+        if (!duration(x.project)) {
+          out.warnings.push(`「${l.name}」是空的，没有导出`)
+          continue
+        }
+        if (todo.length > 1) before = `${l.name}（${i + 1}/${todo.length}）：`
+        const music = x.project.tracks.some((t) => t.music && !t.muted && t.clips.length)
+        const r = await exportFilm(ed.folder, x.project, x.derived, { ...o, name: l.id === line.id && !all ? o.name : filmName(p.name, l, lines), nobgm: o.nobgm && music }, say, () => stop.current)
+        out.files.push(...r.files)
+        out.warnings.push(...r.warnings.map((w) => (todo.length > 1 ? `${l.name}：${w}` : w)))
+      }
+      setDone(out)
     } catch (e) {
       if (!stop.current) setBad((e as Error).message)
     }
@@ -245,7 +333,13 @@ function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
           </>
         ) : (
           <>
-            <label className="field">文件名<input value={o.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></label>
+            {lines.length > 1 && (
+              <div className="pick">
+                <button className={all ? '' : 'on'} onClick={() => setAll(false)}>只导出「{line.name}」</button>
+                <button className={all ? 'on' : ''} onClick={() => setAll(true)}>{lines.length} 条时间线都导出</button>
+              </div>
+            )}
+            <label className="field">文件名<input disabled={all} value={all ? `${p.name}_时间线的名字` : (o.name ?? '')} onChange={(e) => set({ name: e.target.value })} /></label>
             <p className="tip">会存成「名字_v1、_v2…」，不会盖掉以前的。</p>
             <label className="check"><input type="checkbox" checked={!!o.share} onChange={(e) => set({ share: e.target.checked })} />多一个手机版（30 MB 以内，方便传给别人看）</label>
             <label className="check"><input type="checkbox" disabled={!hasMusic} checked={!!o.nobgm && hasMusic} onChange={(e) => set({ nobgm: e.target.checked })} />多一个无音乐版（想在 Instagram 里加歌时用）</label>
@@ -265,7 +359,7 @@ function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
   const [story, setStory] = useState(false)
   const start = async () => {
     await ed.flush()
-    location.hash = `#/p/${encodeURIComponent(ed.folder)}?replay=${seconds}${story ? '&story=1' : ''}`
+    location.hash = `#/p/${encodeURIComponent(ed.folder)}?replay=${seconds}${story ? '&story=1' : ''}&tl=${ed.state.line.id}`
   }
   return (
     <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()}>
@@ -287,6 +381,7 @@ function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
 }
 
 export function EditorPage({ ed, native, back, head, story }: { ed: Editor; native: boolean; back: () => void; head?: ReactNode; story?: boolean }) {
+  const line = useEd(ed, (s) => s.line.id)
   const [replaying, setReplaying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const openExport = useCallback(() => setExporting(true), [])
@@ -295,7 +390,7 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
   const bar = (e: RP) => {
     e.preventDefault()
     const y = e.clientY
-    const go = (ev: PointerEvent) => setTall(Math.min(window.innerHeight - 330, Math.max(170, tall + y - ev.clientY)))
+    const go = (ev: PointerEvent) => setTall(Math.min(window.innerHeight - 360, Math.max(170, tall + y - ev.clientY)))
     const up = () => {
       window.removeEventListener('pointermove', go)
       window.removeEventListener('pointerup', up)
@@ -305,7 +400,7 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
     window.addEventListener('pointerup', up)
   }
   return (
-    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: story ? '236px minmax(0, 1fr) 354px 130px' : `38px minmax(0, 1fr) 5px 36px ${Math.min(tall, window.innerHeight - 330)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: story ? '236px minmax(0, 1fr) 354px 130px' : `38px minmax(0, 1fr) 5px ${ed.demo ? '' : '30px '}36px ${Math.min(tall, window.innerHeight - 360)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
       {head ?? <TopBar ed={ed} back={back} openExport={openExport} openReplay={() => setReplaying(true)} />}
       <div className="middle">
         <Panels ed={ed} native={native} />
@@ -313,8 +408,9 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
         <Inspector ed={ed} />
       </div>
       <div className="splitter" onPointerDown={bar} />
+      {!ed.demo && <Lines ed={ed} />}
       <ToolBar ed={ed} />
-      <Timeline ed={ed} />
+      <Timeline key={line} ed={ed} />
       <Conflict ed={ed} />
       {replaying && <ReplayDialog ed={ed} close={() => setReplaying(false)} />}
       {exporting && <ExportDialog ed={ed} close={() => setExporting(false)} />}

@@ -11,7 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as model from './shared/model'
 import { cardJob, type Card } from './server/cards'
 import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
-import { config, create, list, projectDir, read, Refused, saveConfig, update, write } from './server/store'
+import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write } from './server/store'
+import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
 import type { Asset, Project, Word } from './shared/model'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -23,6 +24,12 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
   mycut words <项目> [--asset a1]          成片逐字稿（带时间轴秒数）；--asset 看素材原本的逐字稿
   mycut check <项目>                       检查格式，还有文字会不会被 IG / FB 的界面挡住
   mycut snapshot <项目> 1.5 3 8.2 [--safe] [--out 文件夹]   把那几秒的画面存成 PNG；--safe 用红色标出会被挡住的地方
+
+时间线（一个项目可以有几条：不同的开头、不同的画面比例；素材共用）
+  mycut tl <项目>                                    列出来
+  mycut tl <项目> add [名字] [--from 1] [--size 1080x1080]   复制一条（预设复制第 1 条）；--empty = 空白的
+  mycut tl <项目> rename <编号或名字> <新名字>
+  其他命令都可以加 --tl <编号或名字>，不写就是第 1 条，例如 mycut cut <项目> 1.2 3.4 --tl 2
 
 改（每次都先检查，有错就不存；打开着的窗口会立刻更新）
   mycut new <名字> [--size 1080x1920] [--fps 30]
@@ -51,7 +58,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head'])
+const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -63,12 +70,17 @@ for (let i = 0; i < args.length; i++) {
   flags.set(k, [...(flags.get(k) ?? []), val])
 }
 const flag = (k: string) => flags.get(k)?.at(-1)
+// `| head` closes its end early
+process.stdout.on('error', () => process.exit(0))
 const say = (s: string) => void process.stdout.write(s + '\n')
 const note = (s: string) => void process.stderr.write(s + '\n')
 const num = (s: string | undefined, d: number) => (s === undefined ? d : Number.isFinite(+s) ? +s : fail(`不是数字：${s}`))
 function fail(m: string): never {
   throw new Refused(m)
 }
+/** --tl: which timeline of the project; the first one if not said */
+const read = (dir: string) => readLine(dir, flag('tl'))
+const update = (dir: string, f: (p: Project) => Project) => updateLine(dir, f, flag('tl'))
 const sec = (t: number) => t.toFixed(2).padStart(6)
 
 const dirOf = (name: string | undefined) => {
@@ -96,13 +108,13 @@ const wordsOf = (d: Record<string, Derived>) => Object.fromEntries(Object.entrie
 /** change and save, refusing a result that is worse than before */
 async function edit(dir: string, f: (p: Project) => Project | Promise<Project>): Promise<{ before: Project; project: Project; etag: string }> {
   for (let i = 0; ; i++) {
-    const { project: before, etag } = await read(dir)
+    const { project: before, etag, line } = await read(dir)
     const was = new Set(model.check(before))
     const project = await f(structuredClone(before))
     const bad = model.check(project ?? ({} as Project)).filter((b) => !was.has(b))
     if (bad.length) fail(`没有存，改完会有问题：\n- ${bad.slice(0, 20).join('\n- ')}`)
     try {
-      return { before, project, etag: await write(dir, project, etag) }
+      return { before, project, etag: (await write(dir, project, etag, line.id)).etag }
     } catch (e) {
       if (!(e instanceof Refused && e.status === 409) || i > 4) throw e
     }
@@ -121,7 +133,7 @@ async function app<T>(job: object): Promise<T> {
     delete env.ELECTRON_RUN_AS_NODE
     // in a file: Windows has no room for a long command line
     const arg = `--cli=${path.join(tmp, 'job.json')}`
-    await writeFile(path.join(tmp, 'job.json'), JSON.stringify({ ...job, result }))
+    await writeFile(path.join(tmp, 'job.json'), JSON.stringify({ tl: flag('tl'), ...job, result }))
     await new Promise<void>((ok, no) => {
       const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
       c.stderr.on('data', (b: Buffer) => {
@@ -142,7 +154,7 @@ const commands: Record<string, () => Promise<void>> = {
   async list() {
     const all = await list()
     say(`项目文件夹：${config().root}`)
-    for (const p of all) say(`${p.folder}  ${p.dur.toFixed(1)} 秒  ${p.width}x${p.height}  ${new Date(p.updated).toLocaleString('zh-CN')}${p.problems ? `  ⚠ ${p.problems} 个问题` : ''}`)
+    for (const p of all) say(`${p.folder}  ${p.dur.toFixed(1)} 秒  ${p.width}x${p.height}${p.lines > 1 ? `  ${p.lines} 条时间线` : ''}  ${new Date(p.updated).toLocaleString('zh-CN')}${p.problems ? `  ⚠ ${p.problems} 个问题` : ''}`)
     if (!all.length) say('（还没有项目）')
   },
   async new() {
@@ -156,10 +168,33 @@ const commands: Record<string, () => Promise<void>> = {
     }
     say(await create(name, { width: w, height: h, fps: num(flag('fps'), 30) }))
   },
+  async tl() {
+    const dir = dirOf(rest[1])
+    const [what, name, to] = [rest[2], rest[3], rest[4]]
+    const size = (flag('size') ?? '').split('x').map(Number)
+    if (flag('size') && !(size.length === 2 && size.every((n) => Number.isInteger(n) && n >= 64 && n <= 4096 && n % 2 === 0))) fail('--size 写成 1080x1920（双数）')
+    const which = (f: CutFile, n: string | undefined) => findLine(f, n) ?? fail(`没有「${n ?? ''}」这条时间线，现在有：${linesOf(f).map((l) => `${l.id} ${l.name}`).join('、')}`)
+    if (what === 'add') {
+      const r = await rearrange(dir, (f) => {
+        const x = addLine(f, { from: flag('empty') ? undefined : which(f, flag('from')).id, name, ...(flag('size') ? { width: size[0], height: size[1] } : {}) })
+        return { file: x.file, line: x.line.id }
+      })
+      say(`加了时间线 ${r.line.id}「${r.line.name}」，改它就在命令后面加 --tl ${r.line.id}`)
+    } else if (what === 'rename')
+      await rearrange(dir, (f) => {
+        const l = which(f, name ?? fail('写成：mycut tl <项目> rename <编号或名字> <新名字>'))
+        const file = renameLine(f, l.id, to ?? '')
+        if (file === f) fail(to?.trim() ? '已经有同名的时间线了' : '要写新名字')
+        return { file, line: l.id }
+      })
+    else if (what) fail('tl 后面可以写 add 或 rename；要删时间线请在窗口里删')
+    for (const l of (await readLine(dir)).lines) say(`${l.id}  ${l.name}  ${l.dur.toFixed(2)} 秒  ${l.width}x${l.height}`)
+  },
   async show() {
     const dir = dirOf(rest[1])
-    const { project: p, etag } = await read(dir)
-    if (flag('json')) return say(JSON.stringify({ etag, project: p }, null, 1))
+    const { project: p, etag, line, lines } = await read(dir)
+    if (flag('json')) return say(JSON.stringify({ etag, ...(lines.length > 1 ? { line, lines } : {}), project: p }, null, 1))
+    if (lines.length > 1) say(`这个项目有 ${lines.length} 条时间线：${lines.map((l) => `${l.id}「${l.name}」${l.dur.toFixed(1)} 秒${l.notes ? `（${l.notes} 条备注没做）` : ''}`).join('、')}\n下面是 ${line.id}「${line.name}」，看或改别条就加 --tl <编号>\n`)
     say(`${p.name}  ${model.duration(p).toFixed(2)} 秒  ${p.width}x${p.height}/${p.fps}  etag ${etag}\n${dir}/cut.json`)
     say('\n素材')
     for (const a of Object.values(p.assets)) {
@@ -360,18 +395,18 @@ const commands: Record<string, () => Promise<void>> = {
   },
   async write() {
     const dir = dirOf(rest[1])
-    const next = JSON.parse(await readFile(rest[2] ?? fail('要写 cut.json'), 'utf8')) as Project
-    const bad = model.check(next)
+    const next = JSON.parse(await readFile(rest[2] ?? fail('要写 cut.json'), 'utf8')) as CutFile
+    const bad = next?.timelines ? linesOf(next).flatMap((l) => model.check(viewOf(next, l.id)).map((b) => `${l.name}：${b}`)) : model.check(next)
     if (bad.length) fail(`没有存：\n- ${bad.join('\n- ')}`)
-    say(`已存，etag ${await write(dir, next, flag('base') ?? fail('要写 --base <etag>（mycut show 第一行）'))}`)
+    say(`已存，etag ${(await write(dir, next, flag('base') ?? fail('要写 --base <etag>（mycut show 第一行）'), flag('tl'))).etag}`)
   },
   async snapshot() {
     const dir = dirOf(rest[1])
     const times = rest.slice(2).map((x) => num(x, 0))
     if (!times.length) fail('要写秒数')
-    const { project } = await read(dir)
+    const { project, line, lines } = await read(dir)
     await derivedOf(dir, project)
-    const out = path.resolve(flag('out') ?? path.join(dir, '.cut', 'snapshots'))
+    const out = path.resolve(flag('out') ?? path.join(dir, '.cut', 'snapshots', line.id === lines[0].id ? '' : `tl${line.id}`))
     const { mkdir } = await import('node:fs/promises')
     await mkdir(out, { recursive: true })
     const r = await app<{ files: string[] }>({ do: 'stills', folder: path.relative(config().root, dir), times, out: `${out}/`, zones: !!flag('safe') })

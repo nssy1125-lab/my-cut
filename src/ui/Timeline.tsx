@@ -6,6 +6,7 @@ import { isFlat, LOOK, lookOf, type Look } from '../shared/look'
 import type { Derived } from './api'
 import { carry, isSound, rows, shownRows, type Spot } from '../shared/rows'
 import { dragged } from './drag'
+import { coverFile } from '../shared/lines'
 import { Icon } from './icons'
 import { useEd, type Editor } from './store'
 
@@ -195,7 +196,7 @@ function Ruler({ pps, va, vb, total, fps }: { pps: number; va: number; vb: numbe
   return <>{out}</>
 }
 
-type Menu = { x: number; y: number; items: ([string, () => void] | null)[] }
+export type Menu = { x: number; y: number; items: ([string, () => void] | null)[] }
 
 export function Timeline({ ed }: { ed: Editor }) {
   const [real, sel, derived, solo] = useEd(ed, (s) => [s.p, s.sel, s.derived, s.solo] as const)
@@ -206,7 +207,8 @@ export function Timeline({ ed }: { ed: Editor }) {
   const [guess, setGuess] = useState<{ p: Project; id: string; key: string } | null>(null)
   const p = guess?.p ?? real
   const total = duration(real)
-  const [pps, setPps] = useState(0)
+  const was = useRef(ed.views.get(ed.state.line.id)).current
+  const [pps, setPps] = useState(was?.pps ?? 0)
   const [ghost, setGhost] = useState<{ id: string; dx: number } | null>(null)
   const [line, setLine] = useState<number | null>(null)
   const [band, setBand] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -240,9 +242,19 @@ export function Timeline({ ed }: { ed: Editor }) {
   }, [ed])
   const first = useRef(true)
   useLayoutEffect(() => {
-    if (first.current || (pps === 0 && total)) fit()
+    if (first.current && was?.pps) box.current!.scrollTo(was.x, was.y)
+    else if (first.current || (pps === 0 && total)) fit()
     first.current = false
-  }, [fit, pps, total])
+  }, [fit, pps, total, was])
+  // the next time this timeline is opened it is where it was
+  const mine = useRef(ed.state.line.id).current
+  useLayoutEffect(() => {
+    const b = box.current!
+    const save = () => void ed.views.set(mine, { pps, x: b.scrollLeft, y: b.scrollTop })
+    save()
+    b.addEventListener('scroll', save, { passive: true })
+    return () => b.removeEventListener('scroll', save)
+  }, [ed, mine, pps])
 
   useLayoutEffect(() => {
     const b = box.current!
@@ -665,7 +677,7 @@ export function Timeline({ ed }: { ed: Editor }) {
               </div>
               <div className="lane" style={{ left: X0 }}>
                 {t.main && !ed.demo && t.clips.length > 0 && (
-                  <button className="cover" title="把播放头这一格当封面" onPointerDown={(e) => e.stopPropagation()} onClick={() => void ed.setCover()} style={p.cover !== undefined ? { backgroundImage: `linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)), url("${fileUrl(ed.folder, 'out/封面.jpg')}&v=${p.cover}")` } : undefined}>
+                  <button className="cover" title="把播放头这一格当封面" onPointerDown={(e) => e.stopPropagation()} onClick={() => void ed.setCover()} style={p.cover !== undefined ? { backgroundImage: `linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.35)), url("${fileUrl(ed.folder, `out/${coverFile(ed.state.line.id)}`)}&v=${p.cover}")` } : undefined}>
                     <Icon n="pen" size={12} />
                     封面
                   </button>

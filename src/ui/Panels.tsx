@@ -83,8 +83,9 @@ interface Lib {
 
 /** what is in the project, and next to it the folders set on the first page */
 function Browse({ ed, native, kinds }: { ed: Editor; native: boolean; kinds: Lib['kind'][] }) {
-  const [p, derived] = useEd(ed, (s) => [s.p, s.derived] as const)
+  const [p, derived, lines, line] = useEd(ed, (s) => [s.p, s.derived, s.lines, s.line] as const)
   const used = useMemo(() => new Set(p.tracks.flatMap((t) => t.clips.filter(isMedia).map((c) => c.asset))), [p])
+  const elsewhere = useMemo(() => new Set(lines.filter((l) => l.id !== line.id).flatMap((l) => l.uses)), [lines, line])
   const [libs, setLibs] = useState<Lib[] | null>(null)
   const [at, setAt] = useState('')
   const [find, setFind] = useState('')
@@ -118,7 +119,7 @@ function Browse({ ed, native, kinds }: { ed: Editor; native: boolean; kinds: Lib
                     {used.has(a.id) && <span className="used">已添加</span>}
                     {a.dur > 0 && <span className="len">{stamp(a.dur, 30).slice(0, -3).padStart(5, '0')}</span>}
                     <div className="acts">
-                      {!used.has(a.id) && <button title="从项目拿掉（原文件不会动）" onClick={() => ed.edit((x) => { const { [a.id]: _, ...rest } = x.assets; return { ...x, assets: rest } })}><Icon n="x" size={13} /></button>}
+                      {!used.has(a.id) && !elsewhere.has(a.id) && <button title="从项目拿掉（原文件不会动）" onClick={() => ed.edit((x) => { const { [a.id]: _, ...rest } = x.assets; return { ...x, assets: rest } })}><Icon n="x" size={13} /></button>}
                       <button title="加到播放头的位置" onClick={() => ed.place(a)}><Icon n="plus" size={13} /></button>
                     </div>
                     <div className="name">{a.name}</div>

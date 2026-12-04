@@ -1,6 +1,6 @@
 import type { ExportOptions } from '../server/finish'
 import type { Derived } from '../server/media'
-import type { Config, ProjectInfo } from '../server/store'
+import type { Config, LineInfo, ProjectInfo, Read } from '../server/store'
 import type { Asset, Project } from '../shared/model'
 
 export const CLIENT = Math.random().toString(36).slice(2)
@@ -31,17 +31,16 @@ export interface Home {
   native: boolean
   tools: { ffmpeg: boolean; words: boolean; how: { ffmpeg: string; uv: string } }
 }
-export interface Opened {
-  project: Project
-  etag: string
+export interface Opened extends Read {
   derived: Record<string, Derived>
   problems: string[]
   dir: string
 }
-export const openProject = (folder: string) => api<Opened>(`project?p=${q(folder)}`)
+/** `tl`: which timeline, the first one if not said */
+export const openProject = (folder: string, tl = '') => api<Opened>(`project?p=${q(folder)}&tl=${q(tl)}`)
 export interface Imported {
   assets: Asset[]
   errors: string[]
   derived: Record<string, Derived>
 }
-export type { Asset, Config, Derived, ExportOptions, Project, ProjectInfo }
+export type { Asset, Config, Derived, ExportOptions, LineInfo, Project, ProjectInfo }

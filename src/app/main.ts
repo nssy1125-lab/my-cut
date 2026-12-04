@@ -87,7 +87,7 @@ async function start(wanted: number) {
     ui: path.join(here, 'ui'),
     pickFiles: async () => (await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: [{ name: '影片、图片、声音', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'gif', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'aiff', 'png', 'jpg', 'jpeg', 'webp', 'heic'] }] })).filePaths,
     pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
-    render: (folder: string, o: ExportOptions) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)})`),
+    render: (folder: string, o: ExportOptions, tl?: string) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)}, ${JSON.stringify(tl ?? '')})`),
   })
   port = s.port
 }
@@ -117,8 +117,9 @@ function menu() {
   )
 }
 
-async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: string; tl?: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
   let reply: unknown
+  const tl = JSON.stringify(j.tl ?? '')
   try {
     if (j.do !== 'cards') await start(0)
     if (j.do === 'cards') {
@@ -127,10 +128,10 @@ async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: s
         process.stderr.write(`${Math.round(((i + 1) / j.cards!.length) * 100)}% 卡片 ${i + 1}/${j.cards!.length}\n`)
       }
       reply = { ok: true }
-    } else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
-    else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)})`) }
+    } else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})}, ${tl})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
+    else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)}, ${tl})`) }
     else {
-      const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)}, ${!!j.zones})`)
+      const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)}, ${!!j.zones}, ${tl})`)
       const files = pics.map((_, i) => `${j.out}${j.times![i].toFixed(2)}.png`)
       await Promise.all(pics.map((p, i) => writeFile(files[i], Buffer.from(p.split(',')[1], 'base64'))))
       reply = { ok: true, files }

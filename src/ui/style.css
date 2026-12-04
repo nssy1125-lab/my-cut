@@ -256,6 +256,20 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 /* ---------- timeline ---------- */
 .splitter { background: var(--bg); cursor: ns-resize; }
 .splitter:hover { background: var(--lift2); }
+.linetabs { display: flex; align-items: stretch; gap: 2px; padding: 4px 8px 0; background: var(--side); border-radius: 6px 6px 0 0; overflow-x: auto; scrollbar-width: none; }
+.linetabs button { background: none; min-height: 0; padding: 0 6px; white-space: nowrap; }
+.linetabs .add { color: var(--dim); padding-inline: 8px; border-radius: 5px; margin-right: 6px; }
+.linetabs .add:hover { background: var(--lift); color: var(--text); }
+.linetabs .tab { display: flex; align-items: stretch; border-radius: 6px 6px 0 0; color: var(--dim); flex: none; }
+.linetabs .tab button { color: inherit; background: none; }
+.linetabs .tab button[role="tab"] { padding: 0 4px 0 12px; gap: 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.linetabs .tab small { color: var(--dim); font-size: 11px; }
+.linetabs .tab .more { opacity: 0; padding: 0 8px 0 4px; }
+.linetabs .tab:hover .more, .linetabs .tab.on .more, .linetabs .more:focus-visible { opacity: 0.8; }
+.linetabs .tab:hover { color: var(--text); }
+.linetabs .tab.on { background: var(--lift); color: var(--text); box-shadow: inset 0 2px 0 var(--key); }
+.linetabs input { width: 130px; margin: 3px 0 3px 8px; padding: 0 5px; }
+.linetabs + .toolbar { border-radius: 0; }
 .toolbar { display: flex; align-items: center; gap: 2px; padding: 0 8px; background: var(--side); border-bottom: 2px solid #1c1c1c; border-radius: 6px 6px 0 0; }
 .toolbar button { background: none; min-width: 32px; padding-inline: 7px; }
 .toolbar button:hover:not(:disabled) { background: var(--lift); }

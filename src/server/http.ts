@@ -8,13 +8,14 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { execFile } from 'node:child_process'
+import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, type CutFile } from '../shared/lines'
 import { check, type Project } from '../shared/model'
 import { finish, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
 import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, type Derived } from './media'
 import { HOW, MAC, rename, tool, WIN } from './os'
-import { config, create, FILE, inside, list, projectDir, read, Refused, saveConfig, write } from './store'
+import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write } from './store'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.wasm': 'application/wasm', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -68,7 +69,7 @@ export interface ServerOptions {
   pickFiles?: () => Promise<string[]>
   pickFolder?: () => Promise<string | null>
   /** render a project without a window */
-  render?: (folder: string, o: ExportOptions) => Promise<unknown>
+  render?: (folder: string, o: ExportOptions, tl?: string) => Promise<unknown>
 }
 
 export async function serve(o: ServerOptions): Promise<{ port: number; close: () => void }> {
@@ -111,6 +112,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
     if (!get && req.headers['x-mycut'] !== '1') throw new Refused('缺少 x-mycut', 403)
     const json = (data: unknown, status = 200) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(data))
     const dir = () => projectDir(u.searchParams.get('p') ?? '')
+    const tl = u.searchParams.get('tl') || null
 
     if (!at.startsWith('/api/')) {
       if (!get) throw new Refused('不支持', 405)
@@ -135,14 +137,43 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       }
       case 'GET project': {
         const d = dir()
-        const { project, etag } = await read(d)
-        return json({ project, etag, derived: await derive(d, project), problems: check(project), dir: d })
+        const r = await read(d, tl)
+        return json({ ...r, derived: await derive(d, r.project), problems: check(r.project), dir: d })
       }
       case 'PUT project': {
         const d = dir()
-        const etag = await write(d, await body<Project>(req), u.searchParams.get('etag'))
-        emit(d, 'saved', { etag, by: req.headers['x-client'] ?? '' })
-        return json({ etag })
+        const r = await write(d, await body<CutFile>(req), u.searchParams.get('etag'), tl)
+        emit(d, 'saved', { etag: r.etag, by: req.headers['x-client'] ?? '' })
+        return json(r)
+      }
+      case 'POST timelines': {
+        const d = dir()
+        const b = await body<{ do: 'add' | 'rename' | 'delete'; id?: string; from?: string; name?: string; width?: number; height?: number }>(req)
+        const size = (n?: number) => n === undefined || (Number.isInteger(n) && n >= 64 && n <= 4096 && n % 2 === 0)
+        if (!size(b.width) || !size(b.height)) throw new Refused('画面大小不对')
+        const r = await rearrange(d, (f) => {
+          const has = (id?: string) => {
+            if (!id || !linesOf(f).some((l) => l.id === id)) throw new Refused('没有这条时间线', 404)
+            return id
+          }
+          if (b.do === 'add') {
+            const x = addLine(f, { ...b, from: b.from === undefined ? undefined : has(b.from) })
+            return { file: x.file, line: x.line.id }
+          }
+          const id = has(b.id)
+          if (b.do === 'rename') {
+            const file = renameLine(f, id, b.name ?? '')
+            if (file === f && findLine(f, id)!.name !== b.name?.trim()) throw new Refused(b.name?.trim() ? '已经有同名的时间线了' : '时间线要有名字')
+            return { file, line: id }
+          }
+          if (b.do !== 'delete') throw new Refused('没有这个功能')
+          if (linesOf(f).length < 2) throw new Refused('最后一条时间线不能删')
+          const at = linesOf(f).findIndex((l) => l.id === id)
+          const file = dropLine(f, id)
+          return { file, line: linesOf(file)[Math.max(0, at - 1)].id }
+        })
+        emit(d, 'saved', { etag: r.etag, by: req.headers['x-client'] ?? '' })
+        return json({ ...r, derived: await derive(d, r.project), problems: check(r.project), dir: d })
       }
       case 'GET events': {
         const d = dir()
@@ -281,7 +312,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         // asked by the command line: film it without a window
         if (!o.render) throw new Refused('这里不能在后台导出，请打开 MY CUT App', 501)
         const d = dir()
-        return json(await o.render(path.relative(config().root, d), await body(req)))
+        return json(await o.render(path.relative(config().root, d), await body(req), tl ?? undefined))
       }
       case 'POST reveal': {
         const f = path.resolve((await body<{ path: string }>(req)).path ?? '')
@@ -295,8 +326,8 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       case 'PUT poster': {
         // the cover, or the picture on the first page
         const d = dir()
-        await read(d)
-        const f = u.pathname.endsWith('/cover') ? path.join(d, 'out', '封面.jpg') : path.join(d, '.cut', 'poster.jpg')
+        const { line } = await read(d, tl)
+        const f = u.pathname.endsWith('/cover') ? path.join(d, 'out', coverFile(line.id)) : path.join(d, '.cut', 'poster.jpg')
         await mkdir(path.dirname(f), { recursive: true })
         await pipeline(req, createWriteStream(`${f}.tmp`))
         await rename(`${f}.tmp`, f)
