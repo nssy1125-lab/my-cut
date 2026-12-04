@@ -11,10 +11,14 @@ import { Refused } from './store'
 
 const run = promisify(execFile)
 
-const PY = `import json, sys
+const PY = `import json, sys, wave
+import numpy as np
 from faster_whisper import WhisperModel
 wav, out, model, lang = sys.argv[1:5]
-segments, _ = WhisperModel(model, device="cpu", compute_type="int8").transcribe(wav, language=lang, word_timestamps=True, condition_on_previous_text=False)
+# read here: faster-whisper's own reader breaks with newer versions of PyAV
+with wave.open(wav) as f:
+    sound = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float32) / 32768
+segments, _ = WhisperModel(model, device="cpu", compute_type="int8").transcribe(sound, language=lang, word_timestamps=True, condition_on_previous_text=False)
 json.dump({"segments": [{"words": [{"word": w.word, "start": w.start, "end": w.end} for w in s.words or []]} for s in segments]}, open(out, "w", encoding="utf-8"), ensure_ascii=False)
 `
 
