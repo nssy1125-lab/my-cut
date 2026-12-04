@@ -7,7 +7,9 @@ Set-Location -LiteralPath $here
 function Stop-Here($say) { Write-Host $say -ForegroundColor Red; exit 1 }
 # a tool that was just installed is only on the PATH of new windows
 function Update-Path {
-  $env:Path = (@([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) | Where-Object { $_ }) -join ';'
+  # each folder once: cmd stops reading a PATH that is too long
+  $all = @($env:Path, [Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User')) -join ';'
+  $env:Path = ($all -split ';' | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') } | Select-Object -Unique) -join ';'
 }
 function Has($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 function Get-Tool($name, $id) {
