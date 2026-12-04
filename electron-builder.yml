@@ -5,6 +5,7 @@ directories: { output: release, buildResources: build }
 asar: false
 files:
   - dist/**
+  - styles/**
   - package.json
   - "!node_modules"
 electronLanguages: [zh_CN, en]

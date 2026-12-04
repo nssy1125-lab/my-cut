@@ -35,9 +35,21 @@ export default (p, m) => m.insert(p, 'main', {
 })
 ```
 
+顺序不要换：听写 → 校对 → 剪讲错的 → 去停顿 → 字幕 → 其他东西。先上字幕再剪，字幕会断得很碎。
+
+- **项目里已经有影片**（对方在 App 拖进去的）：跳过 `new`、`import` 和 `start.mjs`，从 `transcribe` 开始。`mycut show` 看素材编号。
+- **两种秒数**：`mycut words <项目>` 是成片的秒数，`cut`、卡片、`insert` 都用这个，每剪一次就会变，要重新看。加 `--asset` 的是素材里的秒数。
+- **找讲错的**：看逐字稿里重复的半句、讲到一半重新来的句子，留最后那次完整的。不确定是讲错还是故意重复，就留着，告诉他。一次给 `cut` 好几对秒数，不要分开跑。
+- **`mycut pauses` 会直接剪**，不是预览，开头的空白也会剪掉。想保留更多呼吸：`--keep 0.2`。
+- **`captions --max`** 是一行最多几个中文字宽（英文字母大约算半个）。`check` 说碰到右边按钮，就用 `--max 8` 重出，或把那一条用 `\n` 换行。
+
 听写会听错名字和英文。先校对再出字幕：`mycut words <项目> --asset aroll --json` 存成档，改好错字（时间不要动），`mycut set-words <项目> aroll words.json`。
 
+改的时候只改你肯定的。人名、品牌、关键字拿不准，照原样留着，列出来问他。
+
 `mycut captions` 会换掉整条字幕轨。已经有人改过字幕，就用 `mycut run` 只改那几条。
+
+导出：`--share` 多一个 30 MB 以内的手机版，`--nobgm` 多一个没有音乐的版本，`--srt` 多一个字幕档。不加就只有完整版。
 
 ## `mycut run`：用程序改
 
@@ -102,11 +114,13 @@ export default (p, m, ctx) => {
 | 属性 | 意思 |
 | --- | --- |
 | `text` | 内容，`\n` 换行 |
-| `hl` | 要变色的词，要和 `text` 里一字不差 |
+| `hl` | 要变色的词，可以不写，要和 `text` 里一字不差 |
 | `sub` | 下面的小字（英文） |
 | `style` | `caption` 字幕、`caption-on-white` 白底录屏的黑字、`title` 大字、`label` 标签、`cta` 结尾关键字（`text` 写关键字，`sub` 写上面的小字，例如 `Comment`），或项目里自己加的 |
 | `over` | 只改这一条的样式，例如 `{ "size": 120, "color": "#111111" }` |
 | `x` `y` `scale` `rot` `opacity` `anim` | 位置等；`anim`：`none` `fade` `pop` `up` |
+
+样式里的 `dim` 是还没讲到的字的颜色，写了就会讲到哪个字哪个字才亮。
 
 想让全部字幕一起变，改 `p.styles.caption`，不要逐条改。新项目的默认样式在 `~/.mycut/config.json` 的 `styles`。
 
@@ -123,9 +137,13 @@ export default (p, m, ctx) => {
 
 旧项目没有新的样式时：`p.styles = m.allStyles(p)`。
 
+## 整套风格和动效卡片
+
+`mycut look <项目> style-2` 换整套文字样式，`mycut cards` 做步骤卡、清单、输入框、留言框这些会动的卡片。怎么挑、怎么写：[styles/style-2/README.md](styles/style-2/README.md)。
+
 ## 复杂的动画
 
-3D、抠像、图解、特别的转场，MY CUT 不做。用 HyperFrames 或其他工具渲染成**一个场景一个档**的透明影片（ProRes 4444 `.mov` 或 VP9 `.webm`），再 `mycut import` 放上轨道。字幕和音乐仍然留在 MY CUT 里，不要画进去。轨道的名字决定它在时间轴上的颜色，也决定「重播剪辑」把它算进哪一步：写「特效」「动效」「3D」「抠像」「悬浮」是特效，「转场」是转场，「大字」「标题」是文字，其他画面轨道都当成 B-roll。素材的档名要看得懂（「烧焦转场.mov」，不是「final2.mov」），它会写在片段上。
+3D、抠像、特别的转场，MY CUT 不做。用 HyperFrames 或其他工具渲染成**一个场景一个档**的透明影片（ProRes 4444 `.mov` 或 VP9 `.webm`），再 `mycut import` 放上轨道。字幕和音乐仍然留在 MY CUT 里，不要画进去。轨道的名字决定它在时间轴上的颜色，也决定「重播剪辑」把它算进哪一步：写「特效」「动效」「3D」「抠像」「悬浮」是特效，「转场」是转场，「大字」「标题」是文字，其他画面轨道都当成 B-roll。素材的档名要看得懂（「烧焦转场.mov」，不是「final2.mov」），它会写在片段上。
 
 ## 出错时
 

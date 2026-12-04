@@ -66,31 +66,11 @@ cd ~/my-cut && ./install.sh
 5. 按 **去停顿**，再按 **用文字稿生成字幕**。
 6. 右上角 **导出**。成片在项目文件夹的 `out` 里。
 
-更多用法在 [README](README.md)。
+更多用法看 [怎么用](USING.md)。
 
-## 让 Claude 帮你剪（可以不装）
+## 让 Claude 或 Codex 帮你剪
 
-需要 [Claude Code](https://claude.com/claude-code) 和它的付费方案。MY CUT 本身不用钱，也不用账号。
-
-1. 打开一个**新的**终端机窗口，检查命令装好了：
-
-   ```bash
-   mycut
-   ```
-
-   会列出一串用法。如果是 `command not found`，运行这一行，再开一个新窗口：
-
-   ```bash
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
-   ```
-
-2. 在 `~/my-cut` 文件夹打开 Claude Code，说：
-
-   > 先读 EDITOR_GUIDE.md，然后用 mycut 命令帮我剪「我的片」这个项目：剪掉讲错的和停顿，上字幕。
-
-3. 让 MY CUT 开着，你会看到时间轴一步步改变。不喜欢就按 ⌘Z。
-
-3D、抠像、动态图解这类画面不是 MY CUT 做的。要用别的工具（例如 HyperFrames）先做成透明影片，再拖进来放在「特效」轨道。
+用你自己的账号，打开 `my-cut` 这个文件夹就可以，不用 API key。步骤和可以照抄的说法在 [怎么用](USING.md#叫-ai-剪)。
 
 ## 更新
 

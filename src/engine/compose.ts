@@ -1,6 +1,6 @@
 // What is on the picture at one frame, as a list of layers.
 
-import { end, frame, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
+import { beats, end, frame, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
 import type { Layer } from './gl'
 import { drawText, type TextImage } from './text'
 
@@ -12,12 +12,19 @@ export interface Picture {
 }
 
 const texts = new Map<string, TextImage>()
-export function textImage(p: Project, c: TextClip): { img: TextImage; key: string } {
+export function textImage(p: Project, c: TextClip, t?: number): { img: TextImage; key: string } {
   const s = styleOf(p, c)
-  const key = JSON.stringify([c.text, c.hl, c.sub, s])
+  let lit: number | undefined
+  if (s.dim && t !== undefined) {
+    const b = beats(c.text)
+    // the last word is lit a little before the line goes away
+    const n = 1 + Math.floor(((t - c.start) / (c.dur * 0.85)) * b.length)
+    lit = b[Math.max(0, n)] // undefined = all of it
+  }
+  const key = JSON.stringify([c.text, c.hl, c.sub, s, lit])
   let img = texts.get(key)
   if (!img) {
-    img = drawText(c.text || ' ', c.hl, c.sub, s)
+    img = drawText(c.text || ' ', c.hl, c.sub, s, lit)
     if (texts.size > 400) texts.delete(texts.keys().next().value!)
     texts.set(key, img)
   }
@@ -51,7 +58,7 @@ export function placeMedia(p: Project, c: MediaClip, w: number, h: number, t: nu
 }
 
 export function placeText(p: Project, c: TextClip, t: number) {
-  const { img, key } = textImage(p, c)
+  const { img, key } = textImage(p, c, t)
   const s = styleOf(p, c)
   const anim = c.anim ?? s.anim ?? 'none'
   const dt = t - c.start + 0.5 / p.fps

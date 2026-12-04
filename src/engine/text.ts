@@ -25,6 +25,8 @@ export const fontOf = (s: TextStyle, size: number, sub = false) => `${s.italic &
 
 interface Run {
   text: string
+  /** how many of its letters are lit */
+  lit: number
   hl: boolean
   w: number
   size: number
@@ -32,7 +34,8 @@ interface Run {
 
 const scratch = new OffscreenCanvas(8, 8).getContext('2d')!
 
-export function drawText(text: string, hl: string | undefined, sub: string | undefined, s: TextStyle): TextImage {
+/** lit: letters from here on are not said yet */
+export function drawText(text: string, hl: string | undefined, sub: string | undefined, s: TextStyle, lit = Infinity): TextImage {
   const want = s.size ?? 88
   const maxW = s.maxWidth ?? 860
   const layout = (size: number) => {
@@ -43,14 +46,14 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
       const a = pos
       pos += line.length + 1
       const cut = (x: number) => Math.min(line.length, Math.max(0, x - a))
-      const parts: [string, boolean][] = at < 0 ? [[line, false]] : [[line.slice(0, cut(at)), false], [line.slice(cut(at), cut(end)), true], [line.slice(cut(end)), false]]
+      const parts: [string, boolean, number][] = at < 0 ? [[line, false, 0]] : [[line.slice(0, cut(at)), false, 0], [line.slice(cut(at), cut(end)), true, cut(at)], [line.slice(cut(end)), false, cut(end)]]
       const runs: Run[] = parts
         .filter(([t]) => t)
-        .map(([t, h]) => {
+        .map(([t, h, from]) => {
           const sz = h ? size * (s.hlScale ?? 1) : size
           scratch.font = fontOf(s, sz)
           scratch.letterSpacing = `${(s.spacing ?? 0) * sz}px`
-          return { text: t, hl: h, size: sz, w: scratch.measureText(t).width }
+          return { text: t, lit: Math.min(t.length, Math.max(0, lit - a - from)), hl: h, size: sz, w: scratch.measureText(t).width }
         })
       return { runs, w: runs.reduce((n, r) => n + r.w, 0) - (s.spacing ?? 0) * size }
     })
@@ -131,7 +134,20 @@ export function drawText(text: string, hl: string | undefined, sub: string | und
           g.strokeText(r.text, x, cy + drop)
         } else {
           g.fillStyle = r.hl ? (s.hlColor ?? '#B4E600') : (s.color ?? '#FFFFFF')
+          const colour = g.fillStyle
+          if (r.lit < r.text.length) g.fillStyle = s.dim ?? colour
           for (let n = 0; n < (box ? 1 : (sh?.times ?? 1)); n++) g.fillText(r.text, x, cy + drop)
+          if (r.lit < r.text.length && r.lit > 0) {
+            // the same letters again on top, only as far as they are said: nothing moves
+            g.save()
+            g.beginPath()
+            g.rect(x - r.size, cy - lineH, r.size + g.measureText(r.text.slice(0, r.lit)).width, lineH * 2)
+            g.clip()
+            shadow(false)
+            g.fillStyle = colour
+            g.fillText(r.text, x, cy + drop)
+            g.restore()
+          }
         }
         x += r.w
       }

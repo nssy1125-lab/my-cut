@@ -1,7 +1,8 @@
-// Font files in the folders the user named, with the family name written inside.
+// Font files that come with the app and in the folders the user named, with the family name written inside.
 
 import { open, readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { STYLES } from './cards'
 import { config } from './store'
 
 export interface Font {
@@ -57,7 +58,7 @@ async function factsOf(file: string): Promise<{ family: string | null; weight: s
 let cache: { key: string; fonts: Font[] } | null = null
 
 export async function fonts(): Promise<Font[]> {
-  const dirs = config().fonts
+  const dirs = [...config().fonts, STYLES]
   const key = dirs.join('\0')
   if (cache?.key === key) return cache.fonts
   const out: Font[] = []

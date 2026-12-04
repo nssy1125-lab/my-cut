@@ -237,6 +237,7 @@ function TextForm({ ed, p, list }: { ed: Editor; p: Project; list: TextClip[] })
           <Hue label="高亮" v={s.hlColor ?? '#B4E600'} on={(hlColor) => look({ hlColor })} />
           <Hue label="英文" v={s.subColor ?? '#FFFFFF'} on={(subColor) => look({ subColor })} />
         </div>
+        <label className="check"><input type="checkbox" checked={!!s.dim} onChange={(e) => look({ dim: e.target.checked ? '#7C7C7C' : undefined })} />讲到哪个字，哪个字才亮</label>
         <Num label="高亮放大" v={Math.round((s.hlScale ?? 1) * 100)} min={80} max={200} unit="%" base={100} on={(v) => look({ hlScale: v / 100 })} />
         {(c.sub || all) && (
           <>

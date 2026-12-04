@@ -95,6 +95,8 @@ export interface TextStyle {
   subColor?: string
   /** px from the first line's centre to the small line's centre */
   subGap?: number
+  /** colour of the words that have not been said yet; they light up one after another */
+  dim?: string
 }
 
 export interface TextClip {
@@ -229,6 +231,32 @@ export const DEFAULT_STYLES: Project['styles'] = {
     y: -300,
     anim: 'up',
   },
+}
+
+/** whole sets of text styles to choose from */
+export const LOOKS: Record<string, { name: string; styles: Project['styles'] }> = {
+  default: { name: '默认', styles: DEFAULT_STYLES },
+  'style-2': {
+    name: '风格 2',
+    styles: {
+      caption: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#7C7C7C', spacing: 0, line: 1.3, maxWidth: 760, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.9)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#F2F0EA', subGap: 74, y: 370, anim: 'none' },
+      [ON_WHITE]: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#8A8A8A', spacing: 0, line: 1.3, maxWidth: 760, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.95)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#111111', subGap: 74, y: 370, anim: 'none' },
+      title: { font: 'Noto Serif CJK SC', size: 190, weight: 600, color: '#F2F0EA', spacing: -0.01, line: 1.12, maxWidth: 880, stroke: null, shadow: { color: 'rgba(0,0,0,0.5)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Instrument Serif', subSize: 90, subColor: '#B4E600', subGap: 150, y: -480, anim: 'up' },
+      label: { font: 'Noto Serif CJK SC', size: 60, weight: 600, color: '#111111', spacing: 0, maxWidth: 800, stroke: null, shadow: null, box: { color: '#F2F0EA', padX: 30, padY: 10, radius: 6 }, hlColor: '#6E8F00', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#F2F0EA', subGap: 76, y: -300, anim: 'up' },
+      cta: { font: 'Anton', size: 250, weight: 400, color: '#B4E600', spacing: 0, maxWidth: 760, stroke: null, shadow: { color: 'rgba(0,0,0,0.55)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Noto Serif CJK SC', subSize: 56, subColor: '#F2F0EA', subGap: -190, y: 330, anim: 'pop' },
+    },
+  },
+}
+
+/** what lights up together: a Chinese character, or a whole latin word */
+export const beats = (text: string) => [...text.matchAll(/[A-Za-z0-9'’.%@#&+-]+|[^\s]/gu)].map((m) => m.index)
+
+/** give a project another set of text styles; styles it added itself stay */
+export function setLook(p: Project, id: string): Project {
+  const look = LOOKS[id]
+  if (!look) return p
+  const { caption: _c, [ON_WHITE]: _w, title: _t, label: _l, cta: _e, ...own } = p.styles
+  return { ...p, styles: { ...own, ...allStyles({ styles: structuredClone(look.styles) }) } }
 }
 
 /** the project's styles plus the ones it has not got yet, made from its caption */

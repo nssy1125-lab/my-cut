@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as model from './shared/model'
+import { cardJob, type Card } from './server/cards'
 import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
 import { config, create, list, projectDir, read, Refused, saveConfig, update, write } from './server/store'
 import type { Asset, Project, Word } from './shared/model'
@@ -31,6 +32,8 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
   mycut cut <项目> <开始秒> <结束秒> [更多成对的秒数]  剪掉，后面自动接上
   mycut pauses <项目> [--over 0.35] [--keep 0.12]    去掉停顿
   mycut captions <项目> [--max 9]                    用逐字稿重出整条字幕（取代字幕轨）
+  mycut look <项目> [default|style-2]                换整套文字样式；不写就列出有哪些
+  mycut cards <项目> <cards.json>                    做动效卡片放上时间轴（写法：styles/style-2/README.md）
   mycut run <项目> <script.mjs>                      用程序改：export default (p, m, ctx) => 新项目
                                                      m = 编辑函数（insert、move、trim、patchClip…），ctx.words、ctx.asset(名字)
   mycut write <项目> <cut.json> --base <etag>        整份换掉（etag 看 show 第一行）
@@ -272,6 +275,60 @@ const commands: Record<string, () => Promise<void>> = {
       return { ...p, tracks: p.tracks.map((t) => (t === track ? { ...t, clips } : t)) }
     })
     say(`${n} 条字幕`)
+    changed(r)
+  },
+  async look() {
+    const id = rest[2]
+    if (!id) return say(Object.entries(model.LOOKS).map(([k, l]) => `${k}  ${l.name}`).join('\n'))
+    if (!model.LOOKS[id]) fail(`没有这套样式「${id}」。有：${Object.keys(model.LOOKS).join('、')}`)
+    changed(await edit(dirOf(rest[1]), (p) => model.setLook(p, id)))
+  },
+  async cards() {
+    const dir = dirOf(rest[1])
+    const file = path.resolve(rest[2] ?? fail('要写 cards.json'))
+    const list = JSON.parse(await readFile(file, 'utf8')) as Card[]
+    if (!Array.isArray(list) || !list.length) fail('cards.json 要是一个列表：[{ "id": …, "type": …, "at": …, "dur": … }]')
+    const twice = list.find((c, i) => list.findIndex((o) => o.id === c.id) !== i)
+    if (twice) fail(`有两张卡片都叫「${twice.id}」`)
+    const { project } = await read(dir)
+    if (project.width * 16 !== project.height * 9) fail('卡片是给 9:16 的片做的')
+    const jobs = await Promise.all(list.map((c) => cardJob(dir, c, path.dirname(file), project.fps)))
+    const todo = jobs.filter((j) => !existsSync(j.out))
+    if (todo.length) {
+      note(`做 ${todo.length} 张卡片…`)
+      await app({ do: 'cards', folder: '', cards: todo })
+    }
+    const made = await Promise.all(jobs.map(async (j) => Object.values(project.assets).find((a) => path.resolve(dir, a.path) === j.out) ?? (await assetFor(dir, j.out))))
+    const ready = await derivedOf(dir, { ...project, assets: Object.fromEntries(made.map((a) => [a.id, a])) })
+    for (const a of made) if (ready[a.id].state !== 'ready') fail(`${a.name}：${ready[a.id].error}`)
+    const r = await edit(dir, (p) => {
+      const mine = new Set(list.map((c) => `card-${c.id}`))
+      const before = new Map(p.tracks.flatMap((t) => t.clips.map((c) => [c.id, t.id] as const)))
+      const old = new Set(p.tracks.flatMap((t) => t.clips.flatMap((c) => (mine.has(c.id) && model.isMedia(c) ? [c.asset] : []))))
+      const tracks = p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => !mine.has(c.id)) }))
+      // below the first text track: captions stay on top of every card
+      for (const [id, name] of [['cards', '动效卡片'], ['cards-top', '动效（透明）']] as const)
+        if (!tracks.some((t) => t.id === id)) {
+          const i = tracks.findIndex((t) => t.kind === 'text')
+          tracks.splice(i < 0 ? tracks.length : i, 0, { id, name, kind: 'video', clips: [] })
+        }
+      let next: Project = { ...p, tracks, assets: { ...p.assets, ...Object.fromEntries(made.map((a) => [a.id, a])) } }
+      list.forEach((c, i) => {
+        const id = `card-${c.id}`
+        const track = next.tracks.find((t) => t.id === (before.get(id) ?? (jobs[i].alpha ? 'cards-top' : 'cards')))!
+        const start = model.q(p, c.at)
+        const dur = model.q(p, jobs[i].frames / p.fps)
+        const hit = track.clips.find((o) => o.start < start + dur - 0.001 && model.end(o) > start + 0.001)
+        if (hit) fail(`「${c.id}」（${start.toFixed(2)}–${(start + dur).toFixed(2)}）和「${hit.id}」（${hit.start.toFixed(2)}–${model.end(hit).toFixed(2)}）时间重叠`)
+        if (track.locked) fail(`轨道「${track.name}」锁定了`)
+        next = model.insert(next, track.id, { id, type: 'media', asset: made[i].id, start, dur, in: 0, muted: true })
+      })
+      // the cards these replace are not needed any more
+      const used = new Set(next.tracks.flatMap((t) => t.clips.flatMap((c) => (model.isMedia(c) ? [c.asset] : []))))
+      next.assets = Object.fromEntries(Object.entries(next.assets).filter(([id]) => used.has(id) || !old.has(id)))
+      return next
+    })
+    for (const [i, c] of list.entries()) say(`${sec(model.q(project, c.at))}–${sec(model.q(project, c.at) + jobs[i].frames / project.fps)}  card-${c.id}  ${c.type}`)
     changed(r)
   },
   async run() {

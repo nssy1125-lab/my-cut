@@ -6,7 +6,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '../server/http'
 import type { ExportOptions } from '../server/finish'
-import { writeFile } from 'node:fs/promises'
+import type { CardJob } from '../server/cards'
+import { ENV, tool } from '../server/media'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { rename, writeFile } from 'node:fs/promises'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const job = process.argv.find((a) => a.startsWith('--cli='))?.slice(6)
@@ -29,6 +33,46 @@ async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
     await w.loadURL(`http://127.0.0.1:${port}/?render=1`)
     return (await w.webContents.executeJavaScript(`window.mycut.${call}`)) as T
   } finally {
+    w.destroy()
+  }
+}
+
+/** film a page whose movement is CSS animation, one exact moment per frame */
+async function film(j: CardJob) {
+  const w = new BrowserWindow({ show: false, width: 1080, height: 1920, transparent: true, frame: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+  const ff = tool('ffmpeg')
+  if (!ff) throw new Error('找不到 ffmpeg。请先安装（终端机：brew install ffmpeg）')
+  const tmp = j.out.replace(/(\.\w+)$/, `.tmp-${process.pid}$1`)
+  const enc = ['-vf', `scale=out_color_matrix=bt709:out_range=tv,format=${j.alpha ? 'yuva444p10le' : 'yuv420p'}`, ...(j.alpha ? ['-c:v', 'prores_ks', '-profile:v', '4444', '-vendor', 'apl0'] : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '14']), '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709']
+  const c = spawn(ff, ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'png', '-framerate', String(j.fps), '-i', '-', ...enc, tmp], { env: ENV, stdio: ['pipe', 'ignore', 'pipe'] })
+  let log = ''
+  c.stderr.on('data', (b: Buffer) => (log += b))
+  c.stdin.on('error', () => {})
+  const done = once(c, 'close')
+  try {
+    await w.loadFile(j.page)
+    const cdp = w.webContents.debugger
+    cdp.attach('1.3')
+    await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false })
+    await cdp.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+    await w.webContents.executeJavaScript(`(async () => {
+      await document.fonts.ready
+      await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
+      const all = document.getAnimations()
+      all.forEach((a) => a.pause())
+      window.seek = (ms) => { for (const a of all) a.currentTime = ms }
+    })()`)
+    for (let i = 0; i < j.frames; i++) {
+      await w.webContents.executeJavaScript(`seek(${(((i + 0.5) / j.fps) * 1000).toFixed(3)})`)
+      const { data } = (await cdp.sendCommand('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })) as { data: string }
+      if (!c.stdin.write(Buffer.from(data, 'base64'))) await Promise.race([once(c.stdin, 'drain'), done])
+    }
+    c.stdin.end()
+    const [code] = (await done) as [number]
+    if (code) throw new Error(`ffmpeg：${log.trim().slice(-300)}`)
+    await rename(tmp, j.out)
+  } finally {
+    c.kill()
     w.destroy()
   }
 }
@@ -69,11 +113,17 @@ function menu() {
   )
 }
 
-async function cli(j: { do: 'export' | 'stills' | 'covered'; folder: string; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
   let reply: unknown
   try {
-    await start(0)
-    if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
+    if (j.do !== 'cards') await start(0)
+    if (j.do === 'cards') {
+      for (const [i, c] of j.cards!.entries()) {
+        await film(c)
+        process.stderr.write(`${Math.round(((i + 1) / j.cards!.length) * 100)}% 卡片 ${i + 1}/${j.cards!.length}\n`)
+      }
+      reply = { ok: true }
+    } else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
     else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)})`) }
     else {
       const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)}, ${!!j.zones})`)

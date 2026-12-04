@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fileUrl } from '../engine/player'
-import { allStyles, ON_WHITE, CAPTION_STYLE, captionsFromWords, cutRanges, duration, end, findClip, isMedia, isText, joinWords, patchClip, pauseCuts, remove, spoken, wordCuts, type Asset, type SpokenWord, type TextClip, type Word } from '../shared/model'
+import { allStyles, ON_WHITE, CAPTION_STYLE, captionsFromWords, cutRanges, duration, end, findClip, isMedia, isText, joinWords, LOOKS, patchClip, pauseCuts, remove, setLook, spoken, wordCuts, type Asset, type SpokenWord, type TextClip, type Word } from '../shared/model'
 import { api, q, type Derived } from './api'
 import { startDrag } from './drag'
 import { Icon } from './icons'
@@ -66,7 +66,7 @@ function Importer({ ed, native, what }: { ed: Editor; native: boolean; what: str
 }
 
 export function Thumb({ folder, a, d }: { folder: string; a: Asset; d?: Derived }) {
-  if (a.kind === 'audio') return <div className="thumb audio"><Icon n="music" size={22} /></div>
+  if (a.kind === 'audio') return <div className="thumb audio"><Icon n="note" size={22} /></div>
   if (!d?.strip) return <div className="thumb" />
   const s = d.strip
   const i = Math.min(s.count - 1, Math.floor(s.count * 0.3))
@@ -462,6 +462,12 @@ function TextPanel({ ed }: { ed: Editor }) {
   const styles = useEd(ed, (s) => s.p.styles)
   return (
     <div className="scroll">
+      <label className="line">整套样式
+        <select value="" onChange={(e) => ed.edit((x) => setLook(x, e.target.value))}>
+          <option value="" disabled>换一套…</option>
+          {Object.entries(LOOKS).map(([id, l]) => <option key={id} value={id}>{l.name}</option>)}
+        </select>
+      </label>
       <p className="tip">点一下，加到播放头的位置。</p>
       <div className="styles">
         {Object.entries(allStyles({ styles })).map(([id, s]) => (

@@ -6,9 +6,9 @@
 
 ## 安装
 
-需要 Apple 芯片的 Mac（M1 或更新；Intel 没有测过），大约 5 GB 空间（其中 3 GB 是听写模型，不用听写就不会下载）。
+需要 Apple 芯片的 Mac（M1 或更新；Intel 没有测过，Windows 还不行），大约 5 GB 空间（其中 3 GB 是听写模型，不用听写就不会下载）。
 
-没用过终端机的话，看 **[一步一步安装](INSTALL.md)**。用过的话：
+没用过终端机的话，看 **[一步一步安装](INSTALL.md)**。装好之后看 **[怎么用](USING.md)**。用过的话：
 
 ```bash
 brew install node ffmpeg uv
@@ -79,9 +79,15 @@ App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把
 - 按 Esc 随时回到项目。重播不会改到项目。
 - 步骤是照现在的时间轴倒推出来的，不是当时的录影。轨道上有什么，就重演什么。
 
-## 叫 Claude 帮你剪
+## 叫 Claude 或 Codex 帮你剪
 
-在 Claude Code 里说：「用 `mycut` 命令帮我剪『我的片』，先读 EDITOR_GUIDE.md。」它会读逐字稿、剪掉讲错的、上字幕、放 B-roll，你在 App 里看着它改，不喜欢就 ⌘Z。
+在 Claude Code 或 Codex 打开 `my-cut` 这个文件夹，说：「帮我剪『我的片』这个项目，剪掉讲错的和停顿，上字幕。」它会自己读 [AGENTS.md](AGENTS.md)，用 `mycut` 命令改，你在 App 里看着它改，不喜欢就 ⌘Z。不用 API key，用你自己的账号。
+
+一步一步：[怎么用](USING.md#叫-ai-剪)。
+
+## 附送：剪辑风格 2
+
+黑底、青柠色、逐字亮起来的衬线字幕，加上一组会动的教学卡片（步骤、安装、打字、清单、留言框、结尾关键字）。跟 AI 说「用风格 2 剪」，它就照 [styles/style-2](styles/style-2/README.md) 做，不用另外装东西。
 
 ## 档案放在哪里
 
@@ -96,7 +102,7 @@ App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把
 
 ## 字体、音乐、音效
 
-App 不附带这些。在「设定」加入你自己的文件夹就会出现在面板里。商用前自己确认授权。
+只附了风格 2 用的几个免费字体（[SIL OFL](styles/style-2/fonts/OFL.txt)）。其他的在「设定」加入你自己的文件夹就会出现在面板里。商用前自己确认授权。
 
 ## 现在做不到的
 
@@ -117,6 +123,8 @@ npm run dev
 ## 授权
 
 [MIT](LICENSE)：可以用、改、拿去商用，保留授权声明就好。
+
+风格 2 的字体是 SIL OFL 1.1，见 [fonts/OFL.txt](styles/style-2/fonts/OFL.txt)。
 
 用到的开源项目各有自己的授权：[Electron](https://github.com/electron/electron) 和 [React](https://github.com/facebook/react)（MIT）、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，没有改动）。ffmpeg 和听写模型由你自己安装，不在这个项目里。
 
