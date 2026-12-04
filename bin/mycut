@@ -1,5 +1,6 @@
 #!/bin/bash
 # the command line of the installed app; needs nothing else installed
+case "$(uname)" in MINGW*|MSYS*|CYGWIN*) exec node "$(cygpath -w "$(dirname "$0")/../dist/cli.mjs")" "$@" ;; esac
 APP="${MYCUT_APP:-/Applications/MY CUT.app}"
 [ -d "$APP" ] || { echo "找不到 $APP，请先运行 ./install.sh" >&2; exit 1; }
 ELECTRON_RUN_AS_NODE=1 exec "$APP/Contents/MacOS/MY CUT" "$APP/Contents/Resources/app/dist/cli.mjs" "$@"

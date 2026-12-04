@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "my-cut", "runtimeExecutable": "node", "runtimeArgs": ["dist/dev.mjs", "4748"], "port": 4748 }
+  ]
+}

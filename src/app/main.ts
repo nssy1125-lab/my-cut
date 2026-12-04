@@ -21,6 +21,9 @@ app.commandLine.appendSwitch('disable-background-timer-throttling')
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 app.commandLine.appendSwitch('force-color-profile', 'srgb')
 
+// its own button on the taskbar, not Electron's
+if (process.platform === 'win32') app.setAppUserModelId('com.mycut.app')
+
 let port = 0
 let win: BrowserWindow | null = null
 
@@ -90,7 +93,7 @@ async function start(wanted: number) {
 }
 
 function open() {
-  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', ...(MAC ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } } : { autoHideMenuBar: true, icon: path.join(here, '..', 'build', 'icon.png') }), title: 'MY CUT', webPreferences: web })
+  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', ...(MAC ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } } : { autoHideMenuBar: true, icon: path.join(here, '..', 'build', 'icon.ico') }), title: 'MY CUT', webPreferences: web })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
