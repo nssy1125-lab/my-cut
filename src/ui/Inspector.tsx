@@ -9,6 +9,7 @@ import { Icon } from './icons'
 import { keys, MAC } from './keys'
 import { fixHl } from './Panels'
 import { styleName, useEd, type Editor } from './store'
+import { focusIn } from './windows'
 import { stamp, timecode } from './Timeline'
 
 function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label: string; v: number; min: number; max: number; step?: number; unit?: string; base?: number; on: (v: number) => void; log?: boolean }) {
@@ -336,5 +337,5 @@ export function addNote(ed: Editor) {
   ed.player?.pause()
   ed.select([])
   ed.edit((x) => ({ ...x, notes: [...x.notes, { id, t: Math.round(ed.time * x.fps) / x.fps, text: '' }] }))
-  setTimeout(() => document.querySelector<HTMLTextAreaElement>(`textarea[data-note="${id}"]`)?.focus(), 40)
+  setTimeout(() => focusIn(`textarea[data-note="${id}"]`), 40)
 }

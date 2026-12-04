@@ -1,7 +1,7 @@
 // The Mac / Windows app: the local server plus a window on it. With --cli it does
 // one job for the command line without a window and quits.
 
-import { app, BrowserWindow, dialog, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '../server/http'
@@ -90,18 +90,52 @@ async function start(wanted: number) {
     render: (folder: string, o: ExportOptions, tl?: string) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)}, ${JSON.stringify(tl ?? '')})`),
   })
   port = s.port
+  // the replay films its own page, nothing else on the screen
+  session.defaultSession.setDisplayMediaRequestHandler((q, ok) => ok(q.frame ? { video: q.frame } : {}))
 }
+
+/** where a part of the editor gets its window: where it was, or else on the other monitor */
+function place(features: string) {
+  const want = Object.fromEntries(features.split(',').map((f) => f.split('='))) as Record<string, string | undefined>
+  const size = { width: Math.max(240, +(want.width ?? 0) || 520), height: Math.max(200, +(want.height ?? 0) || 800) }
+  const x = Number(want.left ?? NaN)
+  const y = Number(want.top ?? NaN)
+  // the monitor it was on may not be there today
+  const there = screen.getAllDisplays().find(({ workArea: a }) => x + 60 > a.x && x + 60 < a.x + a.width && y >= a.y - 40 && y < a.y + a.height - 40)?.workArea
+  if (there) {
+    const height = Math.min(size.height, there.height - 30)
+    return { ...size, height, x, y: Math.max(there.y, Math.min(y, there.y + there.height - height - 30)) }
+  }
+  const main = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay()
+  const a = (screen.getAllDisplays().find((d) => d.id !== main.id) ?? main).workArea
+  const width = Math.min(size.width, a.width)
+  const height = Math.min(size.height, a.height - 30)
+  return { width, height, x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2) }
+}
+const parts = new Set<BrowserWindow>()
 
 function open() {
   win = new BrowserWindow({ width: 1500, height: 950, minWidth: 1080, minHeight: 680, backgroundColor: '#131416', ...(MAC ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } } : { autoHideMenuBar: true, icon: path.join(here, '..', 'build', 'icon.ico') }), title: 'MY CUT', webPreferences: web })
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  win.webContents.setWindowOpenHandler(({ url, frameName, features }) => {
+    if (url === 'about:blank' && frameName.startsWith('mycut-')) return { action: 'allow', overrideBrowserWindowOptions: { ...place(features), useContentSize: true, minWidth: 240, minHeight: 200, backgroundColor: '#171717', autoHideMenuBar: true, ...(MAC ? {} : { icon: path.join(here, '..', 'build', 'icon.ico') }), webPreferences: web } }
     if (/^https:/.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(`http://127.0.0.1:${port}/`)) e.preventDefault()
   })
-  win.on('closed', () => (win = null))
+  win.webContents.on('did-create-window', (w) => {
+    parts.add(w)
+    w.on('closed', () => parts.delete(w))
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    w.webContents.on('will-navigate', (e) => e.preventDefault())
+  })
+  // Chromium takes its time to write down what the page keeps (how the parts are laid out)
+  win.on('close', () => session.defaultSession.flushStorageData())
+  win.on('closed', () => {
+    win = null
+    for (const w of parts) w.destroy()
+  })
   void win.loadURL(`http://127.0.0.1:${port}/`)
 }
 
@@ -156,6 +190,7 @@ else {
     win ? win.focus() : open()
   })
   app.on('window-all-closed', () => !MAC && app.quit())
+  app.on('before-quit', () => session.defaultSession.flushStorageData())
   app.on('activate', () => !win && port && open())
   void app
     .whenReady()

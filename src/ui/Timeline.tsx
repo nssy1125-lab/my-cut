@@ -9,6 +9,7 @@ import { dragged } from './drag'
 import { coverFile } from '../shared/lines'
 import { Icon } from './icons'
 import { useEd, type Editor } from './store'
+import { leaveField, winOf } from './windows'
 
 /** the icons in front of a row */
 const HEAD = 122
@@ -47,7 +48,7 @@ const Inside = memo(function Inside({ look, folder, c, a, d, pps, w, h, x0, x1, 
   useLayoutEffect(() => {
     const cv = ref.current
     if (!cv || !isMedia(c) || !a) return
-    const dpr = window.devicePixelRatio || 1
+    const dpr = winOf(cv).devicePixelRatio || 1
     const cw = Math.max(1, x1 - x0)
     cv.width = Math.round(cw * dpr)
     cv.height = Math.round(h * dpr)
@@ -260,7 +261,7 @@ export function Timeline({ ed }: { ed: Editor }) {
     const b = box.current!
     const read = () => setView((v) => (v.left === b.scrollLeft && v.w === b.clientWidth && v.h === b.clientHeight ? v : { left: b.scrollLeft, w: b.clientWidth, h: b.clientHeight }))
     read()
-    const ro = new ResizeObserver(read)
+    const ro = new (winOf(b).ResizeObserver)(read)
     ro.observe(b)
     b.addEventListener('scroll', read, { passive: true })
     return () => {
@@ -364,7 +365,8 @@ export function Timeline({ ed }: { ed: Editor }) {
   /** follow the mouse until it is let go; scrolls when it nears the side */
   const follow = (e: RP, onMove: (e: PointerEvent) => void, onEnd: (moved: boolean) => void) => {
     e.preventDefault()
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    leaveField(e.target)
+    const w = winOf(e.target)
     const x0 = e.clientX
     const y0 = e.clientY
     let moved = false
@@ -388,18 +390,18 @@ export function Timeline({ ed }: { ed: Editor }) {
     }, 30)
     const up = () => {
       clearInterval(side)
-      window.removeEventListener('pointermove', go)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
+      w.removeEventListener('pointermove', go)
+      w.removeEventListener('pointerup', up)
+      w.removeEventListener('pointercancel', up)
       dragging.current = false
       setLine(null)
       setGhost(null)
       setBand(null)
       onEnd(moved)
     }
-    window.addEventListener('pointermove', go)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
+    w.addEventListener('pointermove', go)
+    w.addEventListener('pointerup', up)
+    w.addEventListener('pointercancel', up)
   }
 
   const scrub = (e: RP) => {
@@ -701,14 +703,23 @@ export function Timeline({ ed }: { ed: Editor }) {
 }
 
 export function PopMenu({ menu, close }: { menu: Menu; close: () => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const shut = useRef(close)
+  shut.current = close
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [close])
+    // before the editor's own keys: Esc is for the menu while it is open
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      shut.current()
+    }
+    const w = winOf(box.current)
+    w.addEventListener('keydown', esc, true)
+    return () => w.removeEventListener('keydown', esc, true)
+  }, [])
   return (
-    <div className="menu-veil" onPointerDown={(e) => { e.stopPropagation(); close() }} onContextMenu={(e) => e.preventDefault()}>
-      <div className="menu" style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.max(8, Math.min(menu.y, window.innerHeight - menu.items.length * 30 - 20)) }} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="menu-veil" ref={box} onPointerDown={(e) => { e.stopPropagation(); close() }} onContextMenu={(e) => e.preventDefault()}>
+      <div className="menu" style={{ left: `min(${menu.x}px, 100vw - 240px)`, top: `max(8px, min(${menu.y}px, 100vh - ${menu.items.length * 30 + 20}px))` }} onPointerDown={(e) => e.stopPropagation()}>
         {menu.items.map((it, i) =>
           it ? (
             <button key={i} onClick={() => { close(); it[1]() }}>

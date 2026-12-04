@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { duration, joinWords, spoken } from '../shared/model'
 import { momentAt, replay, type Phase } from '../shared/replay'
+import { api } from './api'
 import { EditorPage } from './EditorPage'
+import { film as record, takePicture, type Film } from './film'
 import { Icon } from './icons'
 import { useEd, type Editor } from './store'
 
@@ -24,6 +26,26 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
   const playing = useEd(ed, (s) => s.playing)
   const m = steps.length ? momentAt(steps, at) : null
   const shown = useRef(film)
+  // asked for in the dialog before; it films the first run only
+  const pic = useRef<MediaStream | null>(null)
+  const rec = useRef<Film | null>(null)
+  const [saved, setSaved] = useState<null | 'filming' | 'saving' | { path: string } | { error: string }>(null)
+  useEffect(() => () => {
+    rec.current?.drop()
+    pic.current?.getTracks().forEach((t) => t.stop())
+  }, [])
+  const keep = async () => {
+    const f = rec.current
+    if (!f) return
+    // the last picture stands for a moment
+    await new Promise((ok) => setTimeout(ok, 700))
+    if (rec.current !== f) return
+    rec.current = null
+    setSaved('saving')
+    const b = document.querySelector('.replay .editor')!.getBoundingClientRect()
+    const part = o.story ? { x: Math.max(0, b.x / innerWidth), y: Math.max(0, b.y / innerHeight), w: Math.min(1, b.width / innerWidth), h: Math.min(1, b.height / innerHeight) } : undefined
+    setSaved(await f.save(ed.folder, film.name, part).then((path) => ({ path }), (e: Error) => ({ error: e.message })))
+  }
   // upright there is no transcript beside the picture, so the words run along under the heading
   const heard = useMemo(
     () => (o.story && steps.length ? spoken(steps[0].p, Object.fromEntries(Object.entries(ed.state.derived).map(([id, d]) => [id, d.words ?? []]))) : []),
@@ -63,9 +85,9 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
       return () => void delete w.replay
     }
     let raf = 0
+    let off = false
+    let t0 = 0
     pose(0)
-    // a moment to look at the recording before it starts
-    const t0 = performance.now() + 900
     const loop = () => {
       const t = (performance.now() - t0) / 1000
       if (t < o.seconds) {
@@ -76,15 +98,32 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
         void ed.player?.play()
       }
     }
-    raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    const go = async () => {
+      pic.current ??= takePicture()
+      if (pic.current) {
+        setSaved('filming')
+        await ed.player?.still()
+        await new Promise((ok) => setTimeout(ok, 300))
+        if (off || !ed.player) return
+        rec.current = record(pic.current, ed.player.listen())
+        pic.current = null
+      }
+      // a moment to look at the recording before it starts
+      t0 = performance.now() + 900
+      raf = requestAnimationFrame(loop)
+    }
+    void go()
+    return () => {
+      off = true
+      cancelAnimationFrame(raf)
+    }
     // eslint-disable-next-line
   }, [steps, run])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') back()
-      else if (e.key === ' ' && at >= o.seconds) {
+      else if (e.key === ' ' && !rec.current && at >= o.seconds) {
         e.preventDefault()
         ed.state.playing ? ed.player?.pause() : void ed.player?.play()
       }
@@ -94,6 +133,12 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
   }, [at, back, ed, o.seconds])
 
   const over = at >= o.seconds
+  const played = useRef(false)
+  useEffect(() => {
+    if (over && playing) played.current = true
+    else if (over && played.current) void keep()
+    // eslint-disable-next-line
+  }, [over, playing])
   // the upright page is 720 x 1280 and shrinks to the window
   const [fit, setFit] = useState(1)
   useEffect(() => {
@@ -103,7 +148,7 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
     return () => window.removeEventListener('resize', f)
   }, [o.story])
   return (
-    <div className={`replay ph-${m?.phase ?? 'raw'}${o.story ? ' story' : ''}`} style={{ '--fit': fit } as CSSProperties}>
+    <div className={`replay ph-${m?.phase ?? 'raw'}${o.story ? ' story' : ''}${saved === 'filming' ? ' filming' : ''}`} style={{ '--fit': fit } as CSSProperties}>
       <EditorPage
         ed={ed}
         native={false}
@@ -112,7 +157,7 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
           <header className="replay-head">
             <b>{m ? m.say : '主画面还没有影片'}</b>
             <span>{typed || m?.note}</span>
-            {over && !playing && !o.hold && (
+            {over && !playing && !o.hold && !saved && (
               <div>
                 <button onClick={() => { ed.player?.pause(); setRun(run + 1) }}><Icon n="undo" size={14} /> 再播一次</button>
                 <button onClick={back}>回到项目</button>
@@ -123,6 +168,28 @@ export function ReplayPage({ ed, o, back }: { ed: Editor; o: ReplayOptions; back
         story={o.story}
       />
       <div className="replay-veil" />
+      {saved && saved !== 'filming' && (
+        <div className="replay-saved">
+          {saved === 'saving' ? (
+            <b>正在存成影片…</b>
+          ) : 'path' in saved ? (
+            <>
+              <b>录好了</b>
+              <span>{saved.path.split(/[/\\]/).slice(-3).join(' / ')}</span>
+              <div>
+                <button className="primary" onClick={() => void api('reveal', { json: { path: saved.path } })}><Icon n="folder" /> 在文件夹显示</button>
+                <button onClick={back}>回到项目</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <b>没有录到</b>
+              <span>{saved.error}</span>
+              <div><button onClick={back}>回到项目</button></div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

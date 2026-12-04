@@ -3,6 +3,7 @@ import { placeMedia, placeText, visible } from '../engine/compose'
 import { safeZones, CAPTION_STYLE, duration, findClip, frame, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
 import { Icon } from './icons'
 import { useEd, useTime, type Editor } from './store'
+import { focusIn, leaveField, winOf } from './windows'
 import { timecode } from './Timeline'
 
 interface Box {
@@ -49,7 +50,7 @@ export function Stage({ ed }: { ed: Editor }) {
       setSize({ w: Math.max(40, Math.floor(p.width * s)), h: Math.max(40, Math.floor(p.height * s)) })
     }
     read()
-    const ro = new ResizeObserver(read)
+    const ro = new (winOf(w).ResizeObserver)(read)
     ro.observe(w)
     return () => ro.disconnect()
   }, [p.width, p.height])
@@ -71,18 +72,19 @@ export function Stage({ ed }: { ed: Editor }) {
     const x0 = e.clientX
     const y0 = e.clientY
     let moved = false
+    const w = winOf(e.target)
     const go = (ev: PointerEvent) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return
       moved = true
       f(ev)
     }
     const up = () => {
-      window.removeEventListener('pointermove', go)
-      window.removeEventListener('pointerup', up)
+      w.removeEventListener('pointermove', go)
+      w.removeEventListener('pointerup', up)
       setGuides({})
     }
-    window.addEventListener('pointermove', go)
-    window.addEventListener('pointerup', up)
+    w.addEventListener('pointermove', go)
+    w.addEventListener('pointerup', up)
   }
 
   const drag = useCallback(
@@ -116,7 +118,7 @@ export function Stage({ ed }: { ed: Editor }) {
 
   const down = (e: RP) => {
     if (e.button) return
-    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    leaveField(e.target)
     if (playing) return ed.player?.pause()
     const pt = at(e)
     // what is already selected wins, then the front one
@@ -175,11 +177,7 @@ export function Stage({ ed }: { ed: Editor }) {
     const c = visible(p, k).reverse().find((x) => isText(x) && contains(boxOf(p, x, t)!, pt.x, pt.y))
     if (!c) return
     ed.select([c.id])
-    setTimeout(() => {
-      const f = document.querySelector<HTMLTextAreaElement>('textarea[data-main-text]')
-      f?.focus()
-      f?.select()
-    }, 30)
+    setTimeout(() => focusIn('textarea[data-main-text]', true), 30)
   }
 
   return (
@@ -240,7 +238,7 @@ function Transport({ ed }: { ed: Editor }) {
           <Icon n={vol ? 'sound' : 'mute'} />
         </button>
         <input type="range" min={0} max={1} step={0.01} value={vol} aria-label="监听音量" onChange={(e) => { const v = +e.target.value; setVol(v); ed.volume = v; ed.player?.setVolume(v) }} />
-        <button title="全屏看（再按一次或 Esc 回来）" onClick={(e) => void (document.fullscreenElement ? document.exitFullscreen() : e.currentTarget.closest('.stage')!.requestFullscreen())}>
+        <button title="全屏看（再按一次或 Esc 回来）" onClick={(e) => { const d = e.currentTarget.ownerDocument; void (d.fullscreenElement ? d.exitFullscreen() : e.currentTarget.closest('.stage')!.requestFullscreen()) }}>
           <Icon n="fit" />
         </button>
       </div>

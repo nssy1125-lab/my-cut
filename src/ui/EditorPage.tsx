@@ -7,10 +7,13 @@ import { api, openProject, type ExportOptions } from './api'
 import { Icon } from './icons'
 import { addNote, Inspector } from './Inspector'
 import { keys, MAC } from './keys'
+import { askPicture } from './film'
 import { Panels } from './Panels'
 import { Stage } from './Stage'
 import { clipsOf, useEd, type Editor } from './store'
+import { Columns, NAMES, Pane, useDesk, type Desk, type PaneId } from './Layout'
 import { PopMenu, Timeline, type Menu } from './Timeline'
+import { find, winOf } from './windows'
 
 const zoomCmd = (what: string) => window.dispatchEvent(new CustomEvent('mycut-zoom', { detail: what }))
 const atHead = (ed: Editor) => {
@@ -53,10 +56,11 @@ const jump = (ed: Editor, way: 1 | -1) => {
   if (to !== undefined) ed.seek(to / p.fps)
 }
 
+/** the same keys in every window */
 function useKeys(ed: Editor, openExport: () => void) {
-  useEffect(() => {
-    if (ed.demo) return
-    const f = (e: KeyboardEvent) => {
+  const keys = useCallback(
+    (e: KeyboardEvent) => {
+      if (ed.demo) return
       const el = e.target as HTMLElement
       const typing = el.closest?.('input:not([type=range]):not([type=checkbox]):not([type=color]), textarea, select, [contenteditable]')
       const cmd = e.metaKey || e.ctrlKey
@@ -66,7 +70,7 @@ function useKeys(ed: Editor, openExport: () => void) {
         // undo in a text field is the film's undo: every letter was already a change of the film
         if (!(cmd && k === 'z')) return
       }
-      if (document.querySelector('.veil')) return
+      if (find('.veil')) return
       const p = ed.state.p
       const run = (g: () => unknown) => {
         e.preventDefault()
@@ -76,7 +80,7 @@ function useKeys(ed: Editor, openExport: () => void) {
         if (k === 'z') return run(() => (e.shiftKey ? ed.redo() : ed.undo()))
         if (k === 'y') return run(() => ed.redo())
         if (k === 'b') return run(() => doSplit(ed))
-        if (k === 'c') return void (!window.getSelection()?.toString() && run(() => ed.copy()))
+        if (k === 'c') return void (!winOf(el).getSelection()?.toString() && run(() => ed.copy()))
         if (k === 'x') return run(() => { ed.copy(); doDelete(ed) })
         if (k === 'v') return run(() => ed.paste())
         if (k === 'd') return run(() => { ed.copy(); ed.paste(Math.max(...clipsOf(p, ed.state.sel).map(end), 0)) })
@@ -119,16 +123,27 @@ function useKeys(ed: Editor, openExport: () => void) {
       else if (k === 'm') run(() => addNote(ed))
       else if (k === 'n') run(() => ed.put({ snap: !ed.state.snap }))
       else if (k === 'z' && e.shiftKey) run(() => zoomCmd('fit'))
-    }
-    window.addEventListener('keydown', f)
-    return () => window.removeEventListener('keydown', f)
-  }, [ed, openExport])
+    },
+    [ed, openExport],
+  )
+  useEffect(() => {
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [keys])
+  return keys
 }
 
 const SAVE: Record<string, string> = { saved: '已保存', waiting: '保存中…', saving: '保存中…', failed: '还没存到', conflict: '两边都改了' }
 
-function TopBar({ ed, back, openExport, openReplay }: { openReplay: () => void; ed: Editor; back: () => void; openExport: () => void }) {
+function TopBar({ ed, desk, back, openExport, openReplay }: { openReplay: () => void; desk: Desk; ed: Editor; back: () => void; openExport: () => void }) {
   const [name, saving, err] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError] as const)
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const layout = (e: { currentTarget: Element }) => {
+    const b = e.currentTarget.getBoundingClientRect()
+    const { out } = desk.l
+    const one = (id: PaneId): [string, () => void] => (out[id] ? [`把${NAMES[id]}放回来`, () => desk.back(id)] : [`${NAMES[id]}放到单独的窗口`, () => desk.apart(id)])
+    setMenu({ x: b.left, y: b.bottom + 4, items: [one('stage'), one('timeline'), one('panels'), one('inspector'), null, ['恢复原本的排法', desk.reset]] })
+  }
   return (
     <header className="top">
       <div className="side">
@@ -139,6 +154,8 @@ function TopBar({ ed, back, openExport, openReplay }: { openReplay: () => void; 
         <small className={saving} title={err}>{SAVE[saving]}</small>
       </div>
       <div className="side end">
+        <button title="面板怎么排。也可以直接抓住面板最上面那一排拖：拖到别的面板换位置，拖出窗口就单独打开" onClick={layout}><Icon n="desk" /> 布局</button>
+        {menu && <PopMenu menu={menu} close={() => setMenu(null)} />}
         <button title="从原片开始，把这支片怎么剪出来的播一遍（拍片用，不会改到项目）" onClick={openReplay}><Icon n="replay" /> 重播剪辑</button>
         <button className="primary" onClick={openExport}><Icon n="out" /> 导出</button>
       </div>
@@ -357,7 +374,16 @@ function ExportDialog({ ed, close }: { ed: Editor; close: () => void }) {
 function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
   const [seconds, setSeconds] = useState(30)
   const [story, setStory] = useState(false)
+  const [film, setFilm] = useState(true)
+  const [error, setError] = useState('')
   const start = async () => {
+    if (film) {
+      try {
+        await askPicture()
+      } catch (e) {
+        return setError((e as Error).name === 'NotAllowedError' ? '这里没有拿到录画面的许可' : (e as Error).message)
+      }
+    }
     await ed.flush()
     location.hash = `#/p/${encodeURIComponent(ed.folder)}?replay=${seconds}${story ? '&story=1' : ''}&tl=${ed.state.line.id}`
   }
@@ -370,7 +396,10 @@ function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
         <div className="pick">{[15, 30, 60].map((s) => <button key={s} className={seconds === s ? 'on' : ''} onClick={() => setSeconds(s)}>{s} 秒</button>)}</div>
         <h3>画面</h3>
         <div className="pick"><button className={story ? '' : 'on'} onClick={() => setStory(false)}>整个 App</button><button className={story ? 'on' : ''} onClick={() => setStory(true)}>直式（Story）</button></div>
-        <p className="tip">要录下来：先{MAC ? '按 ⇧⌘5' : '用 Win + G 或 OBS'} 开始录屏幕，再按开始。按 Esc 回到项目。</p>
+        <h3>影片</h3>
+        <label className="check"><input type="checkbox" checked={film} onChange={(e) => setFilm(e.target.checked)} /> 自动录成影片（有成片的声音）</label>
+        <p className="tip">{film ? '播完自己存到这个项目的 out 文件夹，不会盖掉之前的。录的时候窗口不要缩小或盖住；窗口越大越清楚。中途按 Esc 就不存。' : '只在画面上播，不存。按 Esc 回到项目。'}</p>
+        {error && <p className="warn">{error}。可以取消勾选，自己{MAC ? '按 ⇧⌘5' : '用 Win + G 或 OBS'} 录屏幕。</p>}
         <div className="buttons">
           <button onClick={close}>取消</button>
           <button className="primary" onClick={() => void start()}>开始</button>
@@ -386,7 +415,10 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
   const [exporting, setExporting] = useState(false)
   const openExport = useCallback(() => setExporting(true), [])
   const [tall, setTall] = useState(() => Math.min(Math.max(200, +(localStorage.getItem('mycut-timeline') ?? window.innerHeight * 0.6)), 1400))
-  useKeys(ed, openExport)
+  const keys = useKeys(ed, openExport)
+  const say = useCallback((x: string) => ed.toast(x, true), [ed])
+  const desk = useDesk(!ed.demo, keys, say)
+  const { out } = desk.l
   const bar = (e: RP) => {
     e.preventDefault()
     const y = e.clientY
@@ -399,18 +431,19 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
     window.addEventListener('pointermove', go)
     window.addEventListener('pointerup', up)
   }
+  const none = (['panels', 'stage', 'inspector'] as const).every((id) => out[id])
+  const low = `${Math.min(tall, window.innerHeight - 360) + (ed.demo ? 36 : 66)}px`
+  const rows = story ? '236px minmax(0, 1fr) 354px 130px' : out.timeline ? '38px minmax(0, 1fr) 0 0' : none ? '38px 0 0 minmax(0, 1fr)' : `38px minmax(0, 1fr) 5px ${low}`
   return (
-    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: story ? '236px minmax(0, 1fr) 354px 130px' : `38px minmax(0, 1fr) 5px ${ed.demo ? '' : '30px '}36px ${Math.min(tall, window.innerHeight - 360)}px` }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
-      {head ?? <TopBar ed={ed} back={back} openExport={openExport} openReplay={() => setReplaying(true)} />}
-      <div className="middle">
-        <Panels ed={ed} native={native} />
-        <Stage ed={ed} />
-        <Inspector ed={ed} />
-      </div>
+    <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: rows }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+      {head ?? <TopBar ed={ed} desk={desk} back={back} openExport={openExport} openReplay={() => setReplaying(true)} />}
+      <Columns desk={desk} parts={{ panels: <Panels ed={ed} native={native} />, stage: <Stage ed={ed} />, inspector: <Inspector ed={ed} /> }} />
       <div className="splitter" onPointerDown={bar} />
-      {!ed.demo && <Lines ed={ed} />}
-      <ToolBar ed={ed} />
-      <Timeline key={line} ed={ed} />
+      <Pane id="timeline" desk={desk}>
+        {!ed.demo && <Lines ed={ed} />}
+        <ToolBar ed={ed} />
+        <Timeline key={line} ed={ed} />
+      </Pane>
       <Conflict ed={ed} />
       {replaying && <ReplayDialog ed={ed} close={() => setReplaying(false)} />}
       {exporting && <ExportDialog ed={ed} close={() => setExporting(false)} />}

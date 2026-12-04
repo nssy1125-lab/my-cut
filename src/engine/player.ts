@@ -122,6 +122,7 @@ export class Player {
   readonly ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
   readonly media: Media
   private out = this.ctx.createGain()
+  private heard: AudioNode
   private gl: Compositor
   private p: Project
   private t = 0
@@ -129,6 +130,8 @@ export class Player {
   private stopSound: (() => void) | null = null
   private started = { ctx: 0, t: 0 }
   private raf = 0
+  /** the window the picture is in: it may be on another monitor */
+  private win: Window
   private playing = false
   private session = 0
   private stillBusy = false
@@ -144,6 +147,7 @@ export class Player {
     p: Project,
   ) {
     this.gl = new Compositor(canvas)
+    this.win = canvas.ownerDocument.defaultView ?? window
     this.media = new Media(folder, this.ctx)
     // the file gets a limiter; here loud peaks are only rounded off
     const low = this.ctx.createGain()
@@ -155,6 +159,7 @@ export class Player {
       return a < 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28))
     })
     this.out.connect(low).connect(round).connect(this.ctx.destination)
+    this.heard = round
     this.p = p
   }
 
@@ -276,7 +281,7 @@ export class Player {
     this.readers.clear()
     this.stopSound?.()
     this.stopSound = null
-    cancelAnimationFrame(this.raf)
+    this.win.cancelAnimationFrame(this.raf)
   }
 
   async play() {
@@ -330,9 +335,9 @@ export class Player {
         if (!visible(p, k).some((c) => this.readers.get(c.id)?.waiting(k))) this.draw(p, k, (c) => this.readers.get(c.id)?.peek(k) ?? null)
         this.onTime(t)
       }
-      this.raf = requestAnimationFrame(loop)
+      this.raf = this.win.requestAnimationFrame(loop)
     }
-    this.raf = requestAnimationFrame(loop)
+    this.raf = this.win.requestAnimationFrame(loop)
   }
 
   pause() {
@@ -347,11 +352,19 @@ export class Player {
     void this.still()
   }
 
+  /** what one hears, for a recording */
+  listen(): MediaStream {
+    const to = this.ctx.createMediaStreamDestination()
+    this.heard.connect(to)
+    void this.ctx.resume()
+    return to.stream
+  }
+
   dispose() {
     this.playing = false
     this.session++
     this.drop()
-    void this.ctx.close()
+    if (this.ctx.state !== 'closed') void this.ctx.close()
     this.gl.dispose()
   }
 }

@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises'
 import { execFile } from 'node:child_process'
 import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, type CutFile } from '../shared/lines'
 import { check, type Project } from '../shared/model'
-import { finish, type ExportOptions } from './finish'
+import { finish, saveReplay, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
 import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, type Derived } from './media'
@@ -306,6 +306,19 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
           return json(r)
         } finally {
           for (const w of ['video.mp4', 'mix.wav', 'nobgm.wav']) await unlink(f(w)).catch(() => {})
+        }
+      }
+      case 'POST replay': {
+        const d = dir()
+        await mkdir(exportsDir(d), { recursive: true })
+        const part = u.searchParams.get('part')?.split(',').map(Number)
+        if (part && (part.length !== 4 || part.some((n) => !(n >= 0 && n <= 1)))) throw new Refused('画面范围不对')
+        const raw = path.join(exportsDir(d), `replay-${process.pid}-${Date.now()}`)
+        try {
+          await pipeline(req, createWriteStream(raw))
+          return json({ path: await saveReplay(d, u.searchParams.get('name') ?? '', raw, part) })
+        } finally {
+          await unlink(raw).catch(() => {})
         }
       }
       case 'POST render': {

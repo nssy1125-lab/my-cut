@@ -63,10 +63,28 @@ export function nextName(dir: string, name: string): string {
   for (let i = 1; ; i++) if (!existsSync(path.join(dir, 'out', `${name}_v${i}.mp4`))) return `${name}_v${i}`
 }
 
+/** the recording of a replay as a film; `part`: the piece of the page to keep, as shares of it (upright) */
+export async function saveReplay(dir: string, name: string, raw: string, part?: number[]): Promise<string> {
+  await mkdir(path.join(dir, 'out'), { recursive: true })
+  const to = path.join(dir, 'out', `${nextName(dir, `${fileName(name)}_重播`)}.mp4`)
+  const size = part ? `crop=iw*${part[2]}:ih*${part[3]}:iw*${part[0]}:ih*${part[1]},scale=1080:1920:flags=lanczos` : 'scale=trunc(iw/2)*2:trunc(ih/2)*2'
+  const tmp = `${to}.tmp.mp4`
+  try {
+    // a page sends a picture only when something moved
+    await ffmpeg(['-y', '-i', raw, '-vf', `fps=30,${size}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p`, '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-af', 'aresample=48000:async=1', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', tmp])
+    await rename(tmp, to)
+  } finally {
+    await unlink(tmp).catch(() => {})
+  }
+  return to
+}
+
+const fileName = (s: string) => s.trim().replace(/[/\\:*?"<>|\s]+/g, '_') || 'film'
+
 export async function finish(dir: string, p: Project, o: ExportOptions, parts: { video: string; mix: string; nobgm?: string }, say: (step: string, f: number) => void): Promise<ExportResult> {
   const out = path.join(dir, 'out')
   await mkdir(out, { recursive: true })
-  const clean = (o.name || p.name).trim().replace(/[/\\:*?"<>|\s]+/g, '_') || 'film'
+  const clean = fileName(o.name || p.name)
   const base = path.join(out, nextName(dir, clean))
   const files: ExportResult['files'] = []
   const warnings: string[] = []

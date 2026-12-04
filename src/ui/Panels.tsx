@@ -4,6 +4,7 @@ import { allStyles, ON_WHITE, CAPTION_STYLE, captionsFromWords, cutRanges, durat
 import { api, q, type Derived } from './api'
 import { startDrag } from './drag'
 import { Icon } from './icons'
+import { winOf } from './windows'
 import { captionTrack, styleName, useEd, type Editor } from './store'
 import { stamp } from './Timeline'
 
@@ -199,7 +200,7 @@ function LazyVideo({ src, image }: { src: string; image: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   useEffect(() => {
-    const o = new IntersectionObserver((e) => e[0].isIntersecting && setNear(true), { rootMargin: '200px' })
+    const o = new (winOf(ref.current).IntersectionObserver)((e) => e[0].isIntersecting && setNear(true), { rootMargin: '200px' })
     o.observe(ref.current!)
     return () => o.disconnect()
   }, [])
@@ -230,9 +231,10 @@ function WordsPanel({ ed }: { ed: Editor }) {
   const range = pick ? [Math.min(...pick), Math.max(...pick)] : null
   useEffect(() => setPick(null), [p])
   useEffect(() => {
+    const w = winOf(box.current)
     const up = () => (down.current = false)
-    window.addEventListener('pointerup', up)
-    return () => window.removeEventListener('pointerup', up)
+    w.addEventListener('pointerup', up)
+    return () => w.removeEventListener('pointerup', up)
   }, [])
 
   // the word being said, without drawing the whole text again
@@ -395,7 +397,7 @@ function CaptionsPanel({ ed }: { ed: Editor }) {
       if (el === last) return
       last?.classList.remove('now')
       el?.classList.add('now')
-      if (el && !box.current?.contains(document.activeElement)) el.scrollIntoView({ block: 'nearest' })
+      if (el && !box.current?.contains(winOf(box.current).document.activeElement)) el.scrollIntoView({ block: 'nearest' })
       last = el
     }
     go()
