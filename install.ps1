@@ -48,16 +48,31 @@ npm.cmd run build
 if ($LASTEXITCODE) { Stop-Here '没有建成功，把上面的字贴给 Claude 或 Codex 看。' }
 
 Write-Host '4/4 放到桌面和开始菜单'
-$shell = New-Object -ComObject WScript.Shell
+# by hand: the usual way (WScript.Shell) cannot write a Chinese folder name on an English Windows
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Runtime.InteropServices.ComTypes; using System.Text;
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW {
+  void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int n, IntPtr d, uint x);
+  void GetIDList(out IntPtr p); void SetIDList(IntPtr p);
+  void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+  void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+  void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+  void GetHotkey(out short k); void SetHotkey(short k); void GetShowCmd(out int c); void SetShowCmd(int c);
+  void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i); void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
+  void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r); void Resolve(IntPtr h, uint f); void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
+}
+public static class Link {
+  public static void Make(string at, string target, string args, string dir, string icon) {
+    var l = (IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")));
+    l.SetPath(target); l.SetArguments(args); l.SetWorkingDirectory(dir); l.SetIconLocation(icon, 0);
+    ((IPersistFile)l).Save(at, true);
+  }
+}
+'@
 foreach ($d in 'Desktop', 'Programs') {
   $to = [Environment]::GetFolderPath($d)
-  if (-not $to) { continue }
-  $s = $shell.CreateShortcut((Join-Path $to 'MY CUT.lnk'))
-  $s.TargetPath = $electron
-  $s.Arguments = '"' + $here + '"'
-  $s.WorkingDirectory = $here
-  $s.IconLocation = Join-Path $here 'build\icon.ico'
-  $s.Save()
+  if ($to) { [Link]::Make((Join-Path $to 'MY CUT.lnk'), $electron, ('"' + $here + '"'), $here, (Join-Path $here 'build\icon.ico')) }
 }
 $bin = Join-Path $here 'bin'
 $mine = [Environment]::GetEnvironmentVariable('Path', 'User')
