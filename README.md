@@ -8,25 +8,19 @@
 
 需要 Apple 芯片的 Mac（M1 或更新；Intel 没有测过），大约 5 GB 空间（其中 3 GB 是听写模型，不用听写就不会下载）。
 
-1. 装 [Homebrew](https://brew.sh)（有了就跳过）。
-2. 装三个工具：Node（用来建 App）、ffmpeg（处理影片）、uv（自动听写）。
+没用过终端机的话，看 **[一步一步安装](INSTALL.md)**。用过的话：
 
-   ```bash
-   brew install node ffmpeg uv
-   ```
+```bash
+brew install node ffmpeg uv
+git clone https://github.com/nssy1125-lab/my-cut.git ~/my-cut
+cd ~/my-cut && ./install.sh
+```
 
-3. 在这个文件夹里运行：
-
-   ```bash
-   ./install.sh
-   ```
-
-   它会建好 App、放进「应用程序」，再装一个 `mycut` 命令到 `~/.local/bin`。
-4. 打开「应用程序」里的 MY CUT，第一次选一个放项目的文件夹。
+`install.sh` 会建好 App、放进「应用程序」，再装一个 `mycut` 命令到 `~/.local/bin`。第一次打开时选一个放项目的文件夹。
 
 第一次听写会下载语音模型（约 3 GB），之后不用联网。
 
-更新：换上新的代码，按 ⌘Q 关掉 App，再运行一次 `./install.sh`。项目和设定不会动。
+更新：按 ⌘Q 关掉 App，`git pull`，再运行一次 `./install.sh`。项目和设定不会动。
 
 App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把建好的 App 传给别人，macOS 会挡。
 
@@ -55,6 +49,21 @@ App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把
 | ⌘E | 导出 |
 
 完整的快捷键在 App 右边栏。
+
+## 看懂时间轴
+
+上面的盖住下面的，声音在最下面。每种东西一个颜色，片段上写着它是什么；太窄写不下，名字会写在旁边。
+
+| 颜色 | 是什么 | 片段上写什么 |
+| --- | --- | --- |
+| 橙 | 大字、字幕 | 那句字 |
+| 粉红 | 转场 | 名字 |
+| 紫 | 特效、动效、3D、抠像 | 名字 |
+| 绿 | B-roll，盖在主画面上 | 名字和画面 |
+| 青 | **主画面**，整支片的骨干，没有空隙 | 那一段讲的话、画面、声音 |
+| 蓝 | 人声、音效、音乐 | 名字和波形 |
+
+颜色看轨道的名字：改名叫「特效」，它就变成特效轨道。名字没有提到的画面轨道都算 B-roll。
 
 ## 重播剪辑过程
 
@@ -98,3 +107,11 @@ npm run dev
 ```
 
 `src/shared/model.ts` 是项目格式和所有剪辑动作，`src/engine` 是画面和声音，`src/ui` 是界面，`src/server` 是本机服务，`src/cli.ts` 是命令行。
+
+## 授权
+
+[MIT](LICENSE)：可以用、改、拿去商用，保留授权声明就好。
+
+用到的开源项目各有自己的授权：[Electron](https://github.com/electron/electron) 和 [React](https://github.com/facebook/react)（MIT）、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，没有改动）。ffmpeg 和听写模型由你自己安装，不在这个项目里。
+
+MY CUT 是独立的项目，和其他剪辑软件没有关系。

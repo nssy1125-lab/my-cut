@@ -2,7 +2,8 @@
 // one change after the other. It is put together from the finished project, so it
 // works for every film; nothing is saved.
 
-import { duration, end, isMedia, isText, q, speedOf, type Asset, type Clip, type MediaClip, type Project, type Track } from './model'
+import { lookOf } from './look'
+import { duration, end, isMedia, q, speedOf, type Asset, type Clip, type MediaClip, type Project, type Track } from './model'
 
 export type Phase = 'raw' | 'words' | 'cut' | 'captions' | 'broll' | 'titles' | 'sound' | 'look' | 'done'
 export interface Moment {
@@ -130,11 +131,9 @@ export function replay(film: Project, seconds: number): Moment[] {
     })
     phase()
   }
-  const isCaption = (t: Track) => t.kind === 'text' && t.clips.filter((c) => isText(c) && (c.style ?? 'caption').startsWith('caption')).length * 2 > t.clips.length
-  const fx = (t: Track) => t.kind === 'video' && /特效|动效|fx|抠像|cutout/i.test(`${t.name} ${t.id}`)
-  add('captions', other.filter(isCaption), '上字幕', '条')
-  add('broll', other.filter((t) => t.kind === 'video' && !fx(t)), '放 B-roll', '段')
-  add('titles', other.filter((t) => (t.kind === 'text' && !isCaption(t)) || fx(t)), '加大字和特效', '个')
+  add('captions', other.filter((t) => lookOf(t) === 'caption'), '上字幕', '条')
+  add('broll', other.filter((t) => lookOf(t) === 'broll'), '放 B-roll', '段')
+  add('titles', other.filter((t) => ['title', 'fx', 'trans'].includes(lookOf(t))), '加大字和特效', '个')
   add('sound', other.filter((t) => t.kind === 'audio').sort((a, b) => +!!a.music - +!!b.music), '音效和音乐', '段')
 
   // ---- close-ups, then colour

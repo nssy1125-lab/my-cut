@@ -3,6 +3,7 @@
   "productName": "MY CUT",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "本机剪辑台：轨道、字幕、音乐、调色、按文字剪片",
   "type": "module",
   "main": "dist/main.mjs",

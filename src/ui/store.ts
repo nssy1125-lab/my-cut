@@ -25,6 +25,8 @@ export interface State {
   canRedo: boolean
   toasts: Toast[]
   snap: boolean
+  /** pixels per second on the timeline */
+  pps: number
   safe: boolean
   /** captions: change them all together, or only this one */
   together: boolean
@@ -64,7 +66,7 @@ export class Editor {
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
-    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, safe: false, together: true, tab: 'media', outside: 0 }
+    this.state = { p: o.project, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, safe: false, together: true, tab: 'media', outside: 0 }
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {

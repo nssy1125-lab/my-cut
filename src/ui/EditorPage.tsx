@@ -126,13 +126,11 @@ function useKeys(ed: Editor, openExport: () => void) {
 const SAVE: Record<string, string> = { saved: '已保存', waiting: '保存中…', saving: '保存中…', failed: '还没存到', conflict: '两边都改了' }
 
 function TopBar({ ed, back, openExport, openReplay }: { openReplay: () => void; ed: Editor; back: () => void; openExport: () => void }) {
-  const [name, saving, err, undo, redo] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError, s.canUndo, s.canRedo] as const)
+  const [name, saving, err] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError] as const)
   return (
     <header className="top">
       <div className="side">
         <button title="回到所有项目" onClick={back}><Icon n="back" /> 项目</button>
-        <button disabled={!undo} title="撤销 (⌘Z)" onClick={() => ed.undo()}><Icon n="undo" /></button>
-        <button disabled={!redo} title="重做 (⇧⌘Z)" onClick={() => ed.redo()}><Icon n="redo" /></button>
       </div>
       <div className="title">
         <input value={name} aria-label="片名" spellCheck={false} size={Math.max(6, [...name].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 2 : 1), 2))} onChange={(e) => ed.edit((p) => ({ ...p, name: e.target.value }), 'name')} />
@@ -159,17 +157,23 @@ function Conflict({ ed }: { ed: Editor }) {
 }
 
 function ToolBar({ ed }: { ed: Editor }) {
-  const [snap, sel] = useEd(ed, (s) => [s.snap, s.sel] as const)
+  const [snap, sel, pps, undo, redo] = useEd(ed, (s) => [s.snap, s.sel, s.pps, s.canUndo, s.canRedo] as const)
   return (
     <div className="toolbar">
+      <button disabled={!undo} title="撤销 (⌘Z)" onClick={() => ed.undo()}><Icon n="undo" /></button>
+      <button disabled={!redo} title="重做 (⇧⌘Z)" onClick={() => ed.redo()}><Icon n="redo" /></button>
+      <i className="bar" />
       <button title="在播放头分割 (S)" onClick={() => doSplit(ed)}><Icon n="split" /> 分割</button>
-      <button title="剪掉播放头左边 (Q)" onClick={() => doTrim(ed, 'l')}><Icon n="cutL" /></button>
-      <button title="剪掉播放头右边 (W)" onClick={() => doTrim(ed, 'r')}><Icon n="cutR" /></button>
+      <button title="剪掉播放头左边 (Q)" onClick={() => doTrim(ed, 'l')}><Icon n="cutL" /> 删左边</button>
+      <button title="剪掉播放头右边 (W)" onClick={() => doTrim(ed, 'r')}><Icon n="cutR" /> 删右边</button>
       <button title="删除选中的 (Delete)" disabled={!sel.length} onClick={() => doDelete(ed)}><Icon n="trash" /> 删除</button>
+      <i className="bar" />
       <button title="加备注 (M)" onClick={() => addNote(ed)}><Icon n="flag" /> 备注</button>
       <span className="gap" />
       <button className={snap ? 'on' : ''} title="拖动时自动对齐 (N)" onClick={() => ed.put({ snap: !snap })}><Icon n="magnet" /> 吸附</button>
+      <i className="bar" />
       <button title="缩小 (−)" onClick={() => zoomCmd('out')}>−</button>
+      <input type="range" className="zoom" aria-label="时间轴放大缩小" title="时间轴放大缩小" min={0} max={1} step={0.001} value={Math.log(Math.max(2, pps) / 2) / Math.log(300)} onChange={(e) => zoomCmd(`to:${2 * 300 ** +e.target.value}`)} />
       <button title="放大 (＋)" onClick={() => zoomCmd('in')}><Icon n="plus" size={13} /></button>
       <button title="整条片放进画面 (⇧Z)" onClick={() => zoomCmd('fit')}><Icon n="fit" /></button>
     </div>
