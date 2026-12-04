@@ -76,6 +76,20 @@ const CARDS: Record<string, { need: string[]; bg: boolean; make: Make }> = {
         })
         .join(''),
   },
+  connect: {
+    need: ['from', 'to'],
+    bg: true,
+    make: (c) => {
+      const from = [c.from].flat() as (string | { text: string; at?: number })[]
+      const line = from.map((x, i) => (typeof x === 'string' ? { text: x, at: 0.05 + i * 0.4 } : { text: x.text, at: x.at ?? 0.05 + i * 0.4 }))
+      const t = c.to_at ?? Math.max(...line.map((x) => x.at)) + 0.5
+      const y = c.top ?? 430
+      const size = fit(line.map((x) => x.text).join('') + '中'.repeat(line.length - 1), 130, 720)
+      return `<div class="box link rise" style="top:${y}px">${line.map((x, i) => `${i ? `<small class="fade" style="${at(x.at)}">${esc(c.or ?? '或者')}</small>` : ''}<span class="rise" style="font-size:${size}px;${at(x.at)}">${esc(x.text)}</span>`).join('')}</div>
+<i class="wire" style="top:${y + 252}px;${at(t - 0.25)}"></i>${c.via ? `<div class="via"><b class="pop" style="top:${y + 306}px;${at(c.via_at ?? t + 0.3)}">${esc(c.via)}</b></div>` : ''}
+<div class="box link rise" style="top:${y + 450}px;${at(t)}"><span class="lime" style="font-size:${fit(c.to, 150, 760)}px">${esc(c.to)}</span></div>`
+    },
+  },
   bar: {
     need: ['text'],
     bg: true,
@@ -88,7 +102,7 @@ const CARDS: Record<string, { need: string[]; bg: boolean; make: Make }> = {
   list: {
     need: ['rows'],
     bg: true,
-    make: (c) => `<div class="box list rise" style="top:${c.top ?? 430}px"><div class="h"><span>${esc(c.title)}</span><span>${esc(c.note)}</span></div>${(c.rows as { text: string; note?: string; at?: number; tick?: boolean }[]).map((r, i) => `<div class="r slide" style="${at(r.at ?? 0.25 + i * 0.25)}"><span>${esc(r.text)}</span><em>${esc(r.note)}</em>${r.tick === false ? '' : `<i class="pop" style="${at((r.at ?? 0.25 + i * 0.25) + 0.25)}">✓</i>`}</div>`).join('')}</div>`,
+    make: (c) => `<div class="box list rise" style="top:${c.top ?? 430}px"><div class="h"><span>${esc(c.title)}</span><span>${esc(c.note)}</span></div>${(c.rows as { text: string; note?: string; at?: number; tick?: boolean }[]).map((r, i) => `<div class="o" style="${at(r.at ?? 0.25 + i * 0.25)}"><div class="r slide" style="${at(r.at ?? 0.25 + i * 0.25)}"><span>${esc(r.text)}</span><em>${esc(r.note)}</em>${r.tick === false ? '' : `<i class="pop" style="${at((r.at ?? 0.25 + i * 0.25) + 0.25)}">✓</i>`}</div></div>`).join('')}</div>`,
   },
   number: {
     need: ['text'],
@@ -122,10 +136,11 @@ const CARDS: Record<string, { need: string[]; bg: boolean; make: Make }> = {
       const t = c.type_at ?? 0.45
       const sent = t + [...c.keyword].length / 9 + 0.25
       const back = Math.max(c.reply_at ?? 0, sent + 0.9)
-      return `<div class="key pop" style="top:${c.top ?? 300}px;font-size:${fit(c.keyword, c.size ?? 250, 820)}px">${esc(c.keyword)}</div>
-<div class="out" style="${at(sent)}"><div class="note rise" style="left:110px;top:1010px;width:770px;border-radius:60px;${at(0.1)}"><span class="av none"></span><span>${typed(c.keyword, t, 9)}</span><span class="up">↑</span></div></div>
-<div class="note pop" style="left:110px;top:1010px;width:770px;border-radius:26px;${at(sent)}"><span class="av none"></span><div><small>you · now</small><b>${esc(c.keyword)}</b></div><span class="heart pop" style="${at(sent + 0.5)}">♥</span></div>
-${c.reply ? `<div class="note rise" style="left:170px;top:1142px;width:710px;border-radius:26px;${at(back)}"><span class="av">${esc([...(c.name ?? '我')][0])}</span><div><small>${esc(c.name ?? '我')} · now</small>${esc(c.reply)}</div></div>` : ''}`
+      const y = c.note_top ?? 1050
+      return `<div class="key pop" style="top:${c.top ?? 300}px;font-size:${fit(c.keyword, c.size ?? 220, 820)}px">${esc(c.keyword)}</div>
+<div class="out" style="${at(sent)}"><div class="note rise" style="left:110px;top:${y}px;width:770px;border-radius:60px;${at(0.1)}"><span class="av none"></span><span>${typed(c.keyword, t, 9)}</span><span class="up">↑</span></div></div>
+<div class="note pop" style="left:110px;top:${y}px;width:770px;border-radius:26px;${at(sent)}"><span class="av none"></span><div><small>you · now</small><b>${esc(c.keyword)}</b></div><span class="heart pop" style="${at(sent + 0.5)}">♥</span></div>
+${c.reply ? `<div class="note rise" style="left:170px;top:${y + 116}px;width:710px;border-radius:26px;${at(back)}"><span class="av">${esc([...(c.name ?? '我')][0])}</span><div><small>${esc(c.name ?? '我')} · now</small><span style="white-space:nowrap;font-size:${fit(c.reply, 38, 570)}px">${esc(c.reply)}</span></div></div>` : ''}`
     },
   },
 }
@@ -173,10 +188,13 @@ export interface CardJob {
   alpha: boolean
 }
 
+/** both ends on whole frames, so a card that starts where the last one stops really does */
+export const cardFrames = (c: Card, fps: number) => Math.round((c.at + c.dur) * fps) - Math.round(c.at * fps)
+
 /** the film file for a card; the same card is not made twice */
 export async function cardJob(dir: string, c: Card, from: string, fps: number): Promise<CardJob> {
   const { html, alpha } = cardPage(c, from)
-  const frames = Math.round(c.dur * fps)
+  const frames = cardFrames(c, fps)
   const key = createHash('sha1').update(`${frames}|${fps}|${html}|${readFileSync(path.join(STYLE, 'cards.css'))}`).digest('hex').slice(0, 8)
   const folder = path.join(dir, 'cards')
   await mkdir(folder, { recursive: true })

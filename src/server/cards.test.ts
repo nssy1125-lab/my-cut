@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cardPage, type Card } from './cards'
+import { cardFrames, cardPage, type Card } from './cards'
 import { beats } from '../shared/model'
 
 const card = (c: object) => ({ id: 'x', at: 1, dur: 2, ...c }) as Card
@@ -19,4 +19,7 @@ test('cards over the speaker are see-through, cards on the black set are not', (
 })
 test('a latin word lights up as one', () => {
   expect(beats('用 Claude 剪')).toEqual([0, 2, 9])
+})
+test('a card ends on the frame where the next one starts', () => {
+  expect(Math.round(41.95 * 30) + cardFrames(card({ type: 'black', at: 41.95, dur: 1.75 }), 30)).toBe(Math.round(43.7 * 30))
 })

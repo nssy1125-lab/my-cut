@@ -30,7 +30,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
   mycut transcribe <项目> <素材> [--lang zh]         本机听写，带每个字的时间
   mycut set-words <项目> <素材> <words.json>         换成校对过的逐字稿
   mycut cut <项目> <开始秒> <结束秒> [更多成对的秒数]  剪掉，后面自动接上
-  mycut pauses <项目> [--over 0.35] [--keep 0.12]    去掉停顿
+  mycut pauses <项目> [--over 0.35] [--keep 0.12] [--head]    去掉停顿（开头没讲话超过 1.5 秒先留着，--head 才剪）
   mycut captions <项目> [--max 9]                    用逐字稿重出整条字幕（取代字幕轨）
   mycut look <项目> [default|style-2]                换整套文字样式；不写就列出有哪些
   mycut cards <项目> <cards.json>                    做动效卡片放上时间轴（写法：styles/style-2/README.md）
@@ -51,7 +51,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help'])
+const BOOL = new Set(['safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -253,13 +253,16 @@ const commands: Record<string, () => Promise<void>> = {
   },
   async pauses() {
     const dir = dirOf(rest[1])
-    let n = 0
+    let cuts: [number, number][] = []
+    let head = 0
     const r = await edit(dir, async (p) => {
-      const cuts = model.pauseCuts(p, model.spoken(p, wordsOf(await derivedOf(dir, p))), num(flag('over'), 0.35), num(flag('keep'), 0.12))
-      n = cuts.length
+      cuts = model.pauseCuts(p, model.spoken(p, wordsOf(await derivedOf(dir, p))), num(flag('over'), 0.35), num(flag('keep'), 0.12))
+      // a long silent opening is often the hook: pictures before the first word
+      head = !flag('head') && cuts[0]?.[0] < 0.001 && cuts[0][1] > 1.5 ? cuts.shift()![1] : 0
       return model.cutRanges(p, cuts)
     })
-    say(`去掉 ${n} 处停顿`)
+    say(`去掉 ${cuts.length} 处停顿${cuts.length ? `（剪之前的秒数）：${cuts.map(([a, b]) => `${a.toFixed(1)}–${b.toFixed(1)}`).join('、')}` : ''}`)
+    if (head) say(`开头 ${head.toFixed(1)} 秒没有讲话，留着没剪，可能是开场画面。先 mycut snapshot 看。真的是空的就加 --head 再跑一次`)
     changed(r)
   },
   async captions() {
@@ -293,6 +296,22 @@ const commands: Record<string, () => Promise<void>> = {
     const { project } = await read(dir)
     if (project.width * 16 !== project.height * 9) fail('卡片是给 9:16 的片做的')
     const jobs = await Promise.all(list.map((c) => cardJob(dir, c, path.dirname(file), project.fps)))
+    const mine = new Set(list.map((c) => `card-${c.id}`))
+    /** which track each card goes on; stops when two would be on top of each other */
+    const places = (p: Project) => {
+      const taken = p.tracks.flatMap((t) => t.clips.filter((c) => !mine.has(c.id)).map((c) => ({ id: c.id, track: t.id, a: c.start, b: model.end(c) })))
+      return list.map((c, i) => {
+        const id = `card-${c.id}`
+        const track = p.tracks.find((t) => t.clips.some((o) => o.id === id))?.id ?? (jobs[i].alpha ? 'cards-top' : 'cards')
+        const a = model.q(p, c.at)
+        const b = model.q(p, a + jobs[i].frames / p.fps)
+        const hit = taken.find((o) => o.track === track && o.a < b - 0.001 && o.b > a + 0.001)
+        if (hit) fail(`「${c.id}」（${a.toFixed(2)}–${b.toFixed(2)}）和「${hit.id}」（${hit.a.toFixed(2)}–${hit.b.toFixed(2)}）时间重叠`)
+        taken.push({ id, track, a, b })
+        return { id, track, start: a, dur: model.q(p, b - a) }
+      })
+    }
+    places(project) // before the cards are drawn, which takes a while
     const todo = jobs.filter((j) => !existsSync(j.out))
     if (todo.length) {
       note(`做 ${todo.length} 张卡片…`)
@@ -302,8 +321,7 @@ const commands: Record<string, () => Promise<void>> = {
     const ready = await derivedOf(dir, { ...project, assets: Object.fromEntries(made.map((a) => [a.id, a])) })
     for (const a of made) if (ready[a.id].state !== 'ready') fail(`${a.name}：${ready[a.id].error}`)
     const r = await edit(dir, (p) => {
-      const mine = new Set(list.map((c) => `card-${c.id}`))
-      const before = new Map(p.tracks.flatMap((t) => t.clips.map((c) => [c.id, t.id] as const)))
+      const spots = places(p)
       const old = new Set(p.tracks.flatMap((t) => t.clips.flatMap((c) => (mine.has(c.id) && model.isMedia(c) ? [c.asset] : []))))
       const tracks = p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => !mine.has(c.id)) }))
       // below the first text track: captions stay on top of every card
@@ -313,13 +331,8 @@ const commands: Record<string, () => Promise<void>> = {
           tracks.splice(i < 0 ? tracks.length : i, 0, { id, name, kind: 'video', clips: [] })
         }
       let next: Project = { ...p, tracks, assets: { ...p.assets, ...Object.fromEntries(made.map((a) => [a.id, a])) } }
-      list.forEach((c, i) => {
-        const id = `card-${c.id}`
-        const track = next.tracks.find((t) => t.id === (before.get(id) ?? (jobs[i].alpha ? 'cards-top' : 'cards')))!
-        const start = model.q(p, c.at)
-        const dur = model.q(p, jobs[i].frames / p.fps)
-        const hit = track.clips.find((o) => o.start < start + dur - 0.001 && model.end(o) > start + 0.001)
-        if (hit) fail(`「${c.id}」（${start.toFixed(2)}–${(start + dur).toFixed(2)}）和「${hit.id}」（${hit.start.toFixed(2)}–${model.end(hit).toFixed(2)}）时间重叠`)
+      spots.forEach(({ id, track: on, start, dur }, i) => {
+        const track = next.tracks.find((t) => t.id === on)!
         if (track.locked) fail(`轨道「${track.name}」锁定了`)
         next = model.insert(next, track.id, { id, type: 'media', asset: made[i].id, start, dur, in: 0, muted: true })
       })
