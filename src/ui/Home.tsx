@@ -18,6 +18,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
   const [bad, setBad] = useState(error)
   const [making, setMaking] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [dropping, setDropping] = useState<ProjectInfo | null>(null)
   const load = () => void api<HomeData>('home').then(setH).catch((e: Error) => setBad(e.message))
   useEffect(() => {
     load()
@@ -36,7 +37,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       {bad && <p className="warn">{bad}</p>}
       {h && !h.tools.ffmpeg && <p className="warn">这台电脑还没有 ffmpeg，影片处理不了。打开「终端机」，贴上 <code>{h.tools.how.ffmpeg}</code> 按 Enter，装好后重新打开 MY CUT。</p>}
       <div className="cards">
-        {h?.projects.map((p) => <Card key={p.folder} p={p} open={() => open(p.folder)} />)}
+        {h?.projects.map((p) => <Card key={p.folder} p={p} open={() => open(p.folder)} drop={h.native ? () => setDropping(p) : undefined} />)}
       </div>
       {h && !h.projects.length && (
         <div className="none">
@@ -45,13 +46,15 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
         </div>
       )}
       {making && <NewProject close={() => setMaking(false)} made={open} />}
+      {dropping && <Drop p={dropping} close={() => { setDropping(null); load() }} />}
       {settings && h && <Settings h={h} close={() => { setSettings(false); load() }} />}
     </div>
   )
 }
 
-function Card({ p, open }: { p: ProjectInfo; open: () => void }) {
+function Card({ p, open, drop }: { p: ProjectInfo; open: () => void; drop?: () => void }) {
   return (
+    <div className="card-wrap">
     <button className="card" onClick={open}>
       <div className={p.width && p.height && p.width / p.height > 0.7 ? 'pic wide' : 'pic'}>
         {p.poster ? <img src={`${fileUrl(p.folder, '.cut/poster.jpg')}&v=${p.poster}`} alt="" /> : <Icon n="film" size={28} />}
@@ -59,6 +62,30 @@ function Card({ p, open }: { p: ProjectInfo; open: () => void }) {
       <b>{p.name}</b>
       <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.lines > 1 ? `${p.lines} 条时间线，` : ''}{p.updated ? <span>{ago(p.updated)}</span> : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
     </button>
+    {drop && <button className="card-drop" title="删除项目" aria-label={`删除「${p.name}」`} onClick={drop}><Icon n="trash" size={14} /></button>}
+    </div>
+  )
+}
+
+function Drop({ p, close }: { p: ProjectInfo; close: () => void }) {
+  const [bad, setBad] = useState('')
+  const go = async () => {
+    try {
+      await api('project-trash?p=' + encodeURIComponent(p.folder), { json: {} })
+      close()
+    } catch (e) {
+      setBad((e as Error).message)
+    }
+  }
+  return (
+    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
+      <div className="dialog" role="dialog" aria-label="删除项目">
+        <h2>删除「{p.name}」？</h2>
+        <p className="tip">整个项目文件夹会移到「废纸篓」。清空废纸篓之前，都可以从那里拿回来。</p>
+        {bad && <p className="warn">{bad}</p>}
+        <div className="buttons"><button autoFocus onClick={close}>取消</button><button className="danger" onClick={() => void go()}>移到废纸篓</button></div>
+      </div>
+    </div>
   )
 }
 

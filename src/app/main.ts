@@ -86,6 +86,7 @@ async function start(wanted: number) {
     port: wanted,
     ui: path.join(here, 'ui'),
     pickFiles: async () => (await dialog.showOpenDialog(win!, { properties: ['openFile', 'multiSelections'], filters: [{ name: '影片、图片、声音', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'gif', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'aiff', 'png', 'jpg', 'jpeg', 'webp', 'heic'] }] })).filePaths,
+    trash: (dir: string) => shell.trashItem(dir),
     pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
     render: (folder: string, o: ExportOptions, tl?: string) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)}, ${JSON.stringify(tl ?? '')})`),
   })

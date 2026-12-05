@@ -8,7 +8,7 @@ import { resize, SIZES } from '../shared/lines'
 import { Icon } from './icons'
 import { keys, MAC } from './keys'
 import { fixHl } from './Panels'
-import { styleName, useEd, type Editor } from './store'
+import { styleName, useEd, useTime, type Editor } from './store'
 import { focusIn } from './windows'
 import { stamp, timecode } from './Timeline'
 
@@ -102,7 +102,8 @@ const FACE: [keyof Beauty, string, string, number][] = [
   ['smooth', '磨皮', '', 0],
   ['white', '美白', '', 0],
 ]
-const NATURAL: Beauty = { slim: 25, eyes: 15, smooth: 40, white: 15 }
+// the face controls go twice as far as they used to; this stays as natural as it was
+const NATURAL: Beauty = { slim: 14, eyes: 10, smooth: 40, white: 15 }
 
 function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Track; clip: MediaClip }[] }) {
   const c = list[0].clip
@@ -114,6 +115,8 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
   const tone = (f: Color) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, color: { ...o.color, ...f } } : o)), `color${Object.keys(f)}-${ids[0]}`)
   const face = (f: Beauty) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, beauty: { ...o.beauty, ...f } } : o)), `beauty${Object.keys(f)}-${ids[0]}`)
   const derived = useEd(ed, (s) => s.derived)
+  // the player shows the playhead's moment: a change to a clip elsewhere cannot be seen
+  const seen = useTime(ed, (t) => list.some(({ clip: x }) => t >= x.start && t < x.start + x.dur))
   const auto = levelOf(p, list[0].track, c.asset, derived[c.asset])
   const same = p.tracks.flatMap((t) => (t.locked ? [] : t.clips.filter((o) => isMedia(o) && o.asset === c.asset && t.kind === 'video')))
   return (
@@ -145,6 +148,9 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
       )],
       picture && ['美颜', (
         <Sec title="美颜" right={<button className="mini" onClick={() => set({ beauty: undefined }, 'beauty')}>还原</button>}>
+          {!seen && (
+            <p className="warn">播放头不在这一段上，播放器看不到美颜的变化。<button className="mini" onClick={() => ed.seek(c.start + Math.min(c.dur / 2, 1))}>跳到这一段</button></p>
+          )}
           <button className="wide" onClick={() => set({ beauty: NATURAL }, 'beauty')}>一键自然</button>
           {FACE.map(([k, n, tip, min]) => <div key={k} title={tip}><Num label={n} v={c.beauty?.[k] ?? 0} min={min} max={100} base={0} on={(v) => face({ [k]: v })} /></div>)}
           {same.length > list.length && (

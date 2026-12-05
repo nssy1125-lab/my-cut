@@ -36,21 +36,21 @@ vec2 grow(vec2 x, vec2 c, vec2 r, float k) {
 vec2 reshape(vec2 u) {
   vec2 A = vec2(aspect, 1.0);
   vec2 x = u * A;
-  x = grow(x, eyesAt.xy * A, vec2(eye * 2.1, eye * 1.9), eyes * 0.26);
-  x = grow(x, eyesAt.zw * A, vec2(eye * 2.1, eye * 1.9), eyes * 0.26);
-  x = grow(x, mouthAt * A, vec2(mouthW * 1.9, mouthW * 1.4), mouth * 0.22);
+  x = grow(x, eyesAt.xy * A, vec2(eye * 2.1, eye * 1.9), eyes * 0.40);
+  x = grow(x, eyesAt.zw * A, vec2(eye * 2.1, eye * 1.9), eyes * 0.40);
+  x = grow(x, mouthAt * A, vec2(mouthW * 1.9, mouthW * 1.4), mouth * 0.34);
   // sideways only
   vec2 n = x - noseAt * A; float s = dot(n, right); float t = dot(n, up);
   float q = pow(s / (eye * 1.9), 2.0) + pow((t - eye * 0.5) / (eye * 2.6), 2.0);
-  if (q < 1.0) x += right * s * nose * 0.30 * (1.0 - q) * (1.0 - q);
+  if (q < 1.0) x += right * s * nose * 0.45 * (1.0 - q) * (1.0 - q);
   // the lower half of the face: full from the mouth to the jaw, nothing at the eyes or under the chin
   vec2 d = x - mid * A; s = dot(d, right); t = dot(d, up) / half_.z;
   float a = abs(s) / (s < 0.0 ? half_.x : half_.y);
   float side = 1.0 - smoothstep(0.85, 2.0, a);
   float part = smoothstep(0.55, -0.35, t) * (1.0 - smoothstep(0.95, 1.75, -t));
-  x += right * s * slim * 0.17 * side * part;
+  x += right * s * slim * 0.30 * side * part;
   float low = smoothstep(0.35, 1.0, -t) * (1.0 - smoothstep(1.0, 2.0, -t)) * (1.0 - smoothstep(0.35, 1.3, a));
-  x += up * half_.z * chin * 0.13 * low;
+  x += up * half_.z * chin * 0.22 * low;
   return x / A;
 }
 vec3 skinned(vec3 c, vec2 u) {

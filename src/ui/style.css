@@ -48,7 +48,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .home > header button { -webkit-app-region: no-drag; }
 .home > header div { display: flex; gap: 8px; }
 .home h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.02em; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; align-items: start; padding-top: 6px; }
+.card-wrap { position: relative; min-width: 0; }
+.card-wrap .card { width: 100%; }
+.card-drop { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; opacity: 0; transition: opacity 0.12s; }
+.card-wrap:hover .card-drop, .card-drop:focus-visible { opacity: 1; }
+.card-drop:hover:not(:disabled) { background: var(--bad); color: #fff; }
 .card { display: block; background: none; padding: 0; text-align: left; white-space: normal; }
 .card:hover:not(:disabled) { background: none; }
 .card .pic { background: var(--lift); border-radius: 10px; overflow: hidden; display: grid; place-items: center; color: var(--dim); margin-bottom: 8px; width: 100%; aspect-ratio: 9 / 16; max-height: 280px; grid-template: 100% / 100%; }

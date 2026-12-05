@@ -68,6 +68,8 @@ export interface ServerOptions {
   /** in the app: native dialogs */
   pickFiles?: () => Promise<string[]>
   pickFolder?: () => Promise<string | null>
+  /** in the app: move a folder to the Trash, where it can be taken back */
+  trash?: (dir: string) => Promise<void>
   /** render a project without a window */
   render?: (folder: string, o: ExportOptions, tl?: string) => Promise<unknown>
 }
@@ -134,6 +136,13 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       case 'POST projects': {
         const b = await body<{ name: string; width?: number; height?: number; fps?: number }>(req)
         return json({ folder: path.relative(config().root, await create(b.name ?? '', b)) }, 201)
+      }
+      case 'POST project-trash': {
+        const d = dir()
+        if (!existsSync(path.join(d, FILE))) throw new Refused('找不到这个项目', 404)
+        if (!o.trash) throw new Refused('要在 MY CUT App 里才能删除项目')
+        await o.trash(d)
+        return json({ ok: true })
       }
       case 'GET project': {
         const d = dir()
