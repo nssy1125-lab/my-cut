@@ -5,6 +5,7 @@ import type { VideoSample } from 'mediabunny'
 import type { Derived } from '../server/media'
 import { duration, frame, isMedia, speedOf, styleOf, isText, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule } from './audio'
+import { baked, bakeKey, type Baked } from '../shared/voice'
 import { forgetTexts, layers, visible, type Picture } from './compose'
 import { faceOf, findFace, loadFinder, pretty } from './face'
 import { Reader, sinkFor, sourceTime } from './frames'
@@ -45,18 +46,22 @@ export class Media {
       )
     return this.imageJobs.get(u)!
   }
-  private key = (asset: string, speed: number) => `${asset}@${speed}@${this.derived[asset]?.stamp}`
-  sound = (asset: string, speed: number) => this.buffers.get(this.key(asset, speed)) ?? null
-  loadSound(asset: string, speed: number): Promise<void> {
+  private key = (asset: string, speed: number, b: Baked | null) => `${asset}@${speed}@${this.derived[asset]?.stamp}@${bakeKey(b)}`
+  /** the sound of a clip, at its speed and through what is baked into it */
+  sound = (c: MediaClip) => this.buffers.get(this.key(c.asset, speedOf(c), baked(c.voice))) ?? null
+  loadSound(asset: string, speed: number, b: Baked | null = null): Promise<void> {
     const f = this.derived[asset]?.audio
-    const key = this.key(asset, speed)
+    const key = this.key(asset, speed, b)
     if (!f) return Promise.resolve()
     if (!this.bufferJobs.has(key)) {
-      const u = speed === 1 ? `${fileUrl(this.folder, f)}&v=${this.derived[asset].stamp}` : `/api/stretch?p=${encodeURIComponent(this.folder)}&asset=${asset}&speed=${speed}`
+      const u =
+        speed === 1 && !b
+          ? `${fileUrl(this.folder, f)}&v=${this.derived[asset].stamp}`
+          : `/api/treat?p=${encodeURIComponent(this.folder)}&asset=${asset}&speed=${speed}${b ? `&v=${encodeURIComponent(JSON.stringify(b))}` : ''}`
       const job = fetch(u)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`声音读不到：${asset}`))))
-        .then((b) => this.decode.decodeAudioData(b))
-        .then((b) => void this.buffers.set(key, b))
+        .then((x) => this.decode.decodeAudioData(x))
+        .then((x) => void this.buffers.set(key, x))
       job.catch(() => this.bufferJobs.delete(key))
       this.bufferJobs.set(key, job)
     }
@@ -72,7 +77,7 @@ export class Media {
           jobs.push(loadFont(s.font), loadFont(s.subFont))
         } else if (p.assets[c.asset]?.kind === 'image') jobs.push(this.image(c.asset))
         if (isMedia(c) && pretty(c.beauty)) jobs.push(loadFinder())
-        if (isMedia(c) && this.derived[c.asset]?.audio) jobs.push(this.loadSound(c.asset, speedOf(c)))
+        if (isMedia(c) && this.derived[c.asset]?.audio) jobs.push(this.loadSound(c.asset, speedOf(c), baked(c.voice)))
       }
     await Promise.all(jobs)
   }

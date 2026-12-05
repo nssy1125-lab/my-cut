@@ -250,6 +250,26 @@ small.conflict { position: static; transform: none; background: none; padding: 0
 .tabs button:hover:not(:disabled) { background: none; color: var(--text); }
 .tabs button.on { color: var(--key); border-color: var(--key); }
 .tabs + .sec { border-top: 0; margin-top: 0; }
+.subtabs { display: flex; align-items: center; gap: 4px; margin: 10px 0 2px; }
+.subtabs button:not(.mini) { background: none; min-height: 26px; padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--dim); }
+.subtabs button.on { background: var(--lift2); color: var(--text); }
+.subtabs .mini { margin-left: auto; }
+.subtabs + .sec, .subtabs + .warn + .sec { border-top: 0; margin-top: 4px; }
+.toggle { padding: 4px 0; }
+.toggle > label { display: flex; align-items: center; justify-content: space-between; min-height: 28px; color: var(--text); cursor: pointer; }
+.toggle input[role="switch"] { appearance: none; width: 30px; height: 17px; border-radius: 9px; background: var(--lift2); position: relative; cursor: pointer; transition: background 0.15s; margin: 0; }
+.toggle input[role="switch"]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.toggle input[role="switch"]:checked { background: var(--key); }
+.toggle input[role="switch"]:checked::after { transform: translateX(13px); }
+.fxcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 10px 8px; margin-top: 8px; align-items: start; }
+.fxcards button { display: grid; grid-template-rows: auto auto; gap: 5px; padding: 0; min-height: 0; background: none; place-content: start stretch; place-items: stretch; font-size: 12px; color: var(--dim); }
+.fxcards button:hover:not(:disabled) { background: none; color: var(--text); }
+.fxcards i { width: 100%; box-sizing: border-box; display: grid; place-items: center; aspect-ratio: 1; border-radius: 8px; font-style: normal; font-size: 22px; font-weight: 700; color: #fff; text-shadow: 0 1px 4px rgb(0 0 0 / 35%); border: 2px solid transparent; outline: 1px solid var(--line); outline-offset: -1px; }
+.fxcards i svg { width: 18px; height: 18px; }
+.fxcards i.fx-off { background: var(--bg); color: var(--dim); text-shadow: none; }
+.fxcards button.on i { border-color: var(--key); outline-color: transparent; }
+.fxcards button.on { color: var(--key); }
+.fxcards span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .inspector header b { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .sec { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
 .sec h4 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }

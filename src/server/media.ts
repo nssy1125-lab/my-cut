@@ -8,6 +8,7 @@ import { copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from 'nod
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { uid, type Asset, type Project, type Word } from '../shared/model'
+import { bakeKey, filters, FILTERS, type Baked } from '../shared/voice'
 import { listen } from './listen'
 import { picture } from './picture'
 import { ENV, HOW, MAC, rename, tool } from './os'
@@ -334,19 +335,20 @@ export async function clean(dir: string): Promise<number> {
 const stretching = new Map<string, Promise<string>>()
 /** the sound at another speed with the same pitch */
 export async function stretch(dir: string, id: string, speed: number): Promise<string> {
+  return treat(dir, id, speed, null)
+}
+
+/** the sound of an asset at a speed, through what is baked into it; made once and kept */
+export async function treat(dir: string, id: string, speed: number, b: Baked | null): Promise<string> {
   const d = await readDerived(dir, id)
   if (!d?.audio) throw new Refused('这个素材没有声音', 404)
-  const out = path.join(derivedDir(dir), `${id}.${d.stamp}.x${speed}.flac`)
+  const key = bakeKey(b)
+  const out = path.join(derivedDir(dir), `${id}.${d.stamp}.x${speed}${key ? `.${key}.${FILTERS}` : ''}.flac`)
   if (existsSync(out)) return out
   let job = stretching.get(out)
   if (!job) {
-    const steps: number[] = []
-    let s = speed
-    for (; s < 0.5; s /= 0.5) steps.push(0.5)
-    for (; s > 2; s /= 2) steps.push(2)
-    steps.push(s)
     const tmp = path.join(path.dirname(out), `tmp-${process.pid}-${path.basename(out)}`)
-    job = ffmpeg(['-i', path.join(dir, d.audio), '-af', steps.map((x) => `atempo=${x}`).join(','), '-sample_fmt', 's16', tmp])
+    job = ffmpeg(['-i', path.join(dir, d.audio), '-af', filters(speed, b), '-sample_fmt', 's16', tmp])
       .then(() => rename(tmp, out))
       .then(() => out)
       .finally(() => stretching.delete(out))

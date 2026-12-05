@@ -4,9 +4,10 @@
 
 import { duration, end, isMedia, speedOf, type MediaClip, type Project, type Track } from '../shared/model'
 import { levelOf, type Heard } from '../shared/level'
+import { live } from './voicefx'
 
-/** the prepared sound of an asset at a speed */
-export type Sounds = (asset: string, speed: number) => AudioBuffer | null
+/** the prepared sound of a clip: at its speed, through what ffmpeg did to it */
+export type Sounds = (c: MediaClip) => AudioBuffer | null
 
 const db = (x: number) => 10 ** (x / 20)
 
@@ -55,7 +56,7 @@ export function duckCurve(p: Project, heard: (asset: string) => Heard | undefine
  */
 export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sounds: Sounds, heard: (asset: string) => Heard | undefined, duck: Float32Array, from: number, at: number, o: { noMusic?: boolean } = {}): () => void {
   const total = duration(p)
-  const playing: AudioBufferSourceNode[] = []
+  const playing: AudioScheduledSourceNode[] = []
   const music = ctx.createGain()
   music.connect(dest)
   if (p.audio.duck > 0 && duck.length > 1) {
@@ -71,7 +72,7 @@ export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sou
     const stop = Math.min(end(c), total)
     if (stop <= from + 0.001) continue
     const sp = speedOf(c)
-    const buf = sounds(c.asset, sp)
+    const buf = sounds(c)
     if (!buf) continue
     const a = Math.max(c.start, from)
     const src = ctx.createBufferSource()
@@ -87,7 +88,10 @@ export function schedule(ctx: BaseAudioContext, dest: AudioNode, p: Project, sou
     g.gain.setValueAtTime(v(a), when)
     const points = [c.start + fin, stop - fout, stop].filter((t) => t > a).sort((x, y) => x - y)
     for (const t of points) g.gain.linearRampToValueAtTime(v(t), at + (t - from))
-    src.connect(g).connect(track.music ? music : dest)
+    const fx = live(ctx, buf, c.voice, when, when + len, playing)
+    if (fx) src.connect(fx.input), fx.output.connect(g)
+    else src.connect(g)
+    g.connect(track.music ? music : dest)
     // a stretched buffer already runs at the clip's speed
     src.start(when, Math.max(0, c.in / sp + (a - c.start)), len)
     playing.push(src)

@@ -6,6 +6,8 @@
 // in the source file. Positions are in project pixels (1080 x 1920 by default),
 // measured from the centre of the picture.
 
+import type { Voice } from './voice'
+
 export interface Word {
   w: string
   s: number
@@ -87,6 +89,8 @@ export interface MediaClip {
   backdrop?: 'none' | 'blur' | 'black'
   color?: Color
   beauty?: Beauty
+  /** what the sound goes through: noise, pitch, a new voice, an effect */
+  voice?: Voice
 }
 
 export interface TextStyle {

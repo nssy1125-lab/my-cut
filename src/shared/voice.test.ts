@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { baked, bakeKey, filters, hasVoice, TIMBRES } from './voice'
+
+describe('voice', () => {
+  it('keeps only what ffmpeg does, checked and rounded', () => {
+    expect(baked(undefined)).toBeNull()
+    expect(baked({ pan: 40, effect: 'echo' })).toBeNull()
+    expect(baked({ denoise: 47, pitch: 30, timbre: 'nope', enhance: 0 })).toEqual({ denoise: 50, pitch: 12 })
+    expect(baked({ timbre: 'robot', even: true })).toEqual({ even: true, timbre: 'robot' })
+    expect(baked({ timbre: "x';rm" })).toBeNull()
+  })
+  it('names the same sound the same way', () => {
+    expect(bakeKey(baked({ pitch: 3, denoise: 20 }))).toBe(bakeKey(baked({ denoise: 20, pitch: 3 })))
+    expect(bakeKey(null)).toBe('')
+  })
+  it('keeps the length the speed says when the pitch moves', () => {
+    expect(filters(1, null)).toBe('anull')
+    expect(filters(2, null)).toBe('atempo=2')
+    const f = filters(1, { pitch: 12 })
+    expect(f).toContain('asetrate=96000')
+    expect(f).toContain('atempo=0.5')
+    expect(filters(1, { timbre: 'chipmunk', pitch: 12 })).toContain('asetrate=192000')
+  })
+  it('knows when nothing is set', () => {
+    expect(hasVoice({ channels: 'stereo', pan: 0 })).toBe(false)
+    expect(hasVoice({ effect: 'echo' })).toBe(true)
+  })
+  it('has unique timbres', () => expect(new Set(TIMBRES.map((t) => t.id)).size).toBe(TIMBRES.length))
+})

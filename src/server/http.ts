@@ -13,7 +13,8 @@ import { check, type Project } from '../shared/model'
 import { finish, saveReplay, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
-import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, type Derived } from './media'
+import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
+import { baked } from '../shared/voice'
 import { HOW, MAC, rename, tool, WIN } from './os'
 import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write } from './store'
 
@@ -361,6 +362,19 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         const speed = Number(u.searchParams.get('speed'))
         if (!/^\w+$/.test(id) || !(speed >= 0.25 && speed <= 8)) throw new Refused('速度不对')
         return sendFile(req, res, await stretch(d, id, speed))
+      }
+      case 'GET treat': {
+        const d = dir()
+        const id = u.searchParams.get('asset') ?? ''
+        const speed = Number(u.searchParams.get('speed'))
+        if (!/^\w+$/.test(id) || !(speed >= 0.25 && speed <= 8)) throw new Refused('速度不对')
+        let v: unknown = null
+        try {
+          v = JSON.parse(u.searchParams.get('v') ?? 'null')
+        } catch {
+          throw new Refused('声音设定不对')
+        }
+        return sendFile(req, res, await treat(d, id, speed, baked(v)))
       }
     }
     throw new Refused('没有这个功能', 404)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shared } from './Stage'
 import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Beauty, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
 import { covered } from '../engine/safe'
+import { CHANNELS, EFFECTS, hasVoice, TIMBRES, type Channels, type Voice } from '../shared/voice'
 import { levelOf } from '../shared/level'
 import { api } from './api'
 import { resize, SIZES } from '../shared/lines'
@@ -23,7 +24,7 @@ function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label
   const from = log ? (x: number) => min * (max / min) ** x : (x: number) => min + x * (max - min)
   const snapBase = (x: number) => (base !== undefined && Math.abs(pos - x) > 0 && Math.abs(from(x) - base) < (max - min) * 0.008 ? base : +(Math.round(from(x) / step) * step).toFixed(3))
   return (
-    <div className={label.length > 5 ? 'num long' : 'num'}>
+    <div className={label.length > 4 ? 'num long' : 'num'}>
       <span onDoubleClick={() => base !== undefined && on(base)} title={base !== undefined ? '双击还原' : undefined}>{label}</span>
       <input type="range" min={0} max={1} step={0.001} value={Math.min(1, Math.max(0, pos))} aria-label={label} onChange={(e) => on(snapBase(+e.target.value))} onDoubleClick={() => base !== undefined && on(base)} />
       <label>
@@ -161,18 +162,7 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
           <p className="tip">只认得出一张脸，正面或稍微侧一点。在这台电脑里算，不会上传。</p>
         </Sec>
       )],
-      sound && ['音频', (
-        <Sec title="声音" right={<button className="mini" onClick={() => set({ muted: !c.muted })}>{c.muted ? '打开' : '静音'}</button>}>
-          {c.muted ? <p className="tip">这段是静音的。</p> : (
-            <>
-              {auto !== 0 && <p className="tip">已经自动调了 {auto > 0 ? '+' : ''}{auto} dB，下面是再加减。</p>}
-              <Num label="音量" v={c.gain ?? 0} min={-40} max={12} step={0.5} unit="dB" base={0} on={(v) => set({ gain: v })} />
-              {picture && list.length === 1 && <button className="wide" onClick={() => ed.edit((x) => detachAudio(x, c.id))}>分离声音到音轨</button>}
-            </>
-          )}
-          {a?.kind === 'audio' && <label className="check"><input type="checkbox" checked={!!a.speech} onChange={(e) => { const speech = e.target.checked; ed.edit((x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech } } })) }} />里面有人讲话（剪主画面时一起剪）</label>}
-        </Sec>
-      )],
+      sound && ['音频', <AudioPanel ed={ed} p={p} list={list} auto={auto} />],
       ['变速', (<>
       <Sec title="速度">
         {a?.kind !== 'image' && list.length === 1 && (
@@ -189,6 +179,123 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
       </Sec>
       </>)],
       ]} />
+    </>
+  )
+}
+
+// ---------- sound ----------
+
+/** a row that is on or off; what it needs shows under it while it is on */
+function Toggle({ label, on, set, tip, children }: { label: string; on: boolean; set: (v: boolean) => void; tip?: string; children?: ReactNode }) {
+  return (
+    <div className="toggle">
+      <label title={tip}>
+        <span>{label}</span>
+        <input type="checkbox" role="switch" checked={on} onChange={(e) => set(e.target.checked)} aria-label={label} />
+      </label>
+      {on && children}
+    </div>
+  )
+}
+
+function Cards({ none, all, v, on }: { none: string; all: { id: string; name: string; hue: [string, string] }[]; v: string | undefined; on: (id: string | undefined) => void }) {
+  return (
+    <div className="fxcards">
+      <button className={!v ? 'on' : ''} onClick={() => on(undefined)}>
+        <i className="fx-off"><Icon n="x" size={18} /></i>
+        <span>{none}</span>
+      </button>
+      {all.map((x) => (
+        <button key={x.id} className={v === x.id ? 'on' : ''} onClick={() => on(x.id)} title={x.name}>
+          <i style={{ background: `linear-gradient(135deg, ${x.hue[0]}, ${x.hue[1]})` }}>{x.name.slice(0, 1)}</i>
+          <span>{x.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+let lastPart = '基础'
+function AudioPanel({ ed, p, list, auto }: { ed: Editor; p: Project; list: { track: Track; clip: MediaClip }[]; auto: number }) {
+  const [part, setPart] = useState(lastPart)
+  const c = list[0].clip
+  const a = p.assets[c.asset]
+  const ids = list.map((x) => x.clip.id)
+  const picture = list.every((x) => x.track.kind === 'video')
+  const v = c.voice ?? {}
+  const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
+  const voice = (f: Partial<Voice>) =>
+    ed.edit(
+      (x) =>
+        patchClip(x, ids, (o) => {
+          if (!isMedia(o)) return o
+          const n: Voice = { ...o.voice, ...f }
+          for (const k of Object.keys(n) as (keyof Voice)[]) if (n[k] === undefined || n[k] === 0 || n[k] === false || n[k] === 'stereo') delete n[k]
+          return { ...o, voice: hasVoice(n) ? n : undefined }
+        }),
+      `voice${Object.keys(f)}-${ids[0]}`,
+    )
+  const go = (n: string) => {
+    lastPart = n
+    setPart(n)
+  }
+  const fadeMax = Math.min(5, Math.max(0.1, c.dur))
+  const effect = EFFECTS.find((e) => e.id === v.effect)
+  return (
+    <>
+      <nav className="subtabs">
+        {['基础', '换音色', '声音效果'].map((n) => <button type="button" key={n} className={n === part ? 'on' : ''} onClick={() => go(n)}>{n}</button>)}
+        <button className="mini" title="把这段的声音设定都还原" onClick={() => { set({ gain: undefined, fadeIn: undefined, fadeOut: undefined, voice: undefined }, 'voice'); }}>全部还原</button>
+      </nav>
+      {c.muted && <p className="warn">这段是静音的。<button className="mini" onClick={() => set({ muted: false })}>打开声音</button></p>}
+      {part === '基础' && (
+        <>
+          <Sec title="基础" right={<button className="mini" onClick={() => set({ muted: !c.muted })}>{c.muted ? '打开' : '静音'}</button>}>
+            {auto !== 0 && <p className="tip">已经自动调了 {auto > 0 ? '+' : ''}{auto} dB，下面是再加减。</p>}
+            <Num label="音量" v={c.gain ?? 0} min={-40} max={12} step={0.5} unit="dB" base={0} on={(x) => set({ gain: x || undefined })} />
+            <Num label="淡入时长" v={c.fadeIn ?? 0} min={0} max={fadeMax} step={0.1} unit="秒" base={0} on={(x) => set({ fadeIn: x || undefined })} />
+            <Num label="淡出时长" v={c.fadeOut ?? 0} min={0} max={fadeMax} step={0.1} unit="秒" base={0} on={(x) => set({ fadeOut: x || undefined })} />
+          </Sec>
+          <Sec title="处理">
+            <Toggle label="响度统一" on={!!v.even} set={(x) => voice({ even: x || undefined })} tip="把这段里忽大忽小的声音拉平" />
+            <Toggle label="音频降噪" on={!!v.denoise} set={(x) => voice({ denoise: x ? 50 : undefined })} tip="去掉冷气、电流这类一直在的底噪">
+              <Num label="降噪强度" v={v.denoise ?? 0} min={10} max={100} step={10} base={50} on={(x) => voice({ denoise: x })} />
+            </Toggle>
+            <Toggle label="人声美化" on={!!v.enhance} set={(x) => voice({ enhance: x ? 75 : undefined })} tip="人声更清楚、更饱满，齿音小一点">
+              <Num label="美化强度" v={v.enhance ?? 0} min={5} max={100} step={5} base={75} on={(x) => voice({ enhance: x })} />
+            </Toggle>
+            <Toggle label="变调" on={!!v.pitch} set={(x) => voice({ pitch: x ? 2 : undefined })} tip="声音变高或变低，速度不变">
+              <Num label="音调" v={v.pitch ?? 0} min={-12} max={12} unit="半音" base={0} on={(x) => voice({ pitch: x })} />
+            </Toggle>
+            {(v.even || v.denoise || v.enhance || v.pitch) && <p className="tip">这几项要先在电脑里处理一下，长的片段要等几秒才听得到。</p>}
+          </Sec>
+          <Sec title="声道">
+            <Num label="立体声平衡" v={v.pan ?? 0} min={-100} max={100} base={0} on={(x) => voice({ pan: x })} />
+            <label className="line">声道配置
+              <select value={v.channels ?? 'stereo'} onChange={(e) => voice({ channels: e.target.value as Channels })}>
+                {CHANNELS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+              </select>
+            </label>
+          </Sec>
+          <Sec title="其他">
+            {picture && list.length === 1 && <button className="wide" onClick={() => ed.edit((x) => detachAudio(x, c.id))}>分离声音到音轨</button>}
+            {a?.kind === 'audio' && <label className="check"><input type="checkbox" checked={!!a.speech} onChange={(e) => { const speech = e.target.checked; ed.edit((x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech } } })) }} />里面有人讲话（剪主画面时一起剪）</label>}
+            <p className="tip">人声和背景音乐分开、视频翻译要另外的 AI 模型，这一版还没有。</p>
+          </Sec>
+        </>
+      )}
+      {part === '换音色' && (
+        <Sec title="换音色" right={v.timbre && <button className="mini" onClick={() => voice({ timbre: undefined })}>还原</button>}>
+          <Cards none="原声" all={TIMBRES} v={v.timbre} on={(id) => voice({ timbre: id })} />
+          <p className="tip">在这台电脑里处理，不会上传。换了以后要等几秒才听得到；可以和「变调」一起用。</p>
+        </Sec>
+      )}
+      {part === '声音效果' && (
+        <Sec title="声音效果" right={v.effect && <button className="mini" onClick={() => voice({ effect: undefined, mix: undefined })}>还原</button>}>
+          <Cards none="无" all={EFFECTS} v={v.effect} on={(id) => voice({ effect: id })} />
+          {effect && <Num label={`${effect.name}强度`} v={v.mix ?? 70} min={0} max={100} base={70} on={(x) => voice({ mix: x === 70 ? undefined : x })} />}
+        </Sec>
+      )}
     </>
   )
 }
