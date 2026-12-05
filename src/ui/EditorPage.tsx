@@ -344,12 +344,12 @@ function Lines({ ed }: { ed: Editor }) {
                 }}
               />
             ) : (
-              <button role="tab" aria-selected={on} title={`${l.name}，${shape(now(l.id))}（双击改名）`} onClick={() => void ed.go(l.id)} onDoubleClick={() => setNaming(l.id)}>
+              <button role="tab" aria-selected={on} title={`${l.name}，${shape(now(l.id))}（双击改名）`} onClick={(e) => { e.currentTarget.blur(); void ed.go(l.id) }} onDoubleClick={() => setNaming(l.id)}>
                 {l.name}
                 {lines.some((o) => shape(now(o.id)) !== shape(now(l.id))) && <small>{shape(now(l.id))}</small>}
               </button>
             )}
-            <button className="more" title="这条时间线的选项" onClick={(e) => options(l.id, below(e))}><Icon n="lines" size={12} /></button>
+            <button className="more" title="这条时间线的选项" onClick={(e) => { options(l.id, below(e)); e.currentTarget.blur() }}><Icon n="lines" size={12} /></button>
           </div>
         )
       })}
