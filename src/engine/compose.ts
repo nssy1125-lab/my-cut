@@ -86,7 +86,7 @@ export function placeText(p: Project, c: TextClip, t: number) {
 
 /** clips that show at frame k, bottom to top */
 export function visible(p: Project, k: number): Clip[] {
-  return p.tracks.filter((t) => t.kind !== 'audio' && !t.hidden).flatMap((t) => t.clips.filter((c) => frame(p, c.start) <= k && k < frame(p, end(c))))
+  return p.tracks.filter((t) => t.kind !== 'audio' && !t.hidden).flatMap((t) => t.clips.filter((c) => !c.off && frame(p, c.start) <= k && k < frame(p, end(c))))
 }
 
 export function layers(p: Project, k: number, picture: (c: MediaClip) => Picture | null): { slot: string; layer: Layer }[] {

@@ -91,6 +91,8 @@ export interface MediaClip {
   beauty?: Beauty
   /** what the sound goes through: noise, pitch, a new voice, an effect */
   voice?: Voice
+  /** switched off: stays on the timeline, but is not seen or heard */
+  off?: boolean
 }
 
 export interface TextStyle {
@@ -125,6 +127,8 @@ export interface TextStyle {
 export interface TextClip {
   id: string
   type: 'text'
+  /** switched off: stays on the timeline, but is not seen */
+  off?: boolean
   text: string
   /** the part of `text` to highlight, copied exactly */
   hl?: string

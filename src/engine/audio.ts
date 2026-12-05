@@ -14,7 +14,7 @@ const db = (x: number) => 10 ** (x / 20)
 export function audible(p: Project): { track: Track; clip: MediaClip }[] {
   return p.tracks
     .filter((t) => t.kind !== 'text' && !t.muted)
-    .flatMap((track) => track.clips.filter(isMedia).filter((c) => !c.muted && (p.assets[c.asset]?.hasAudio || p.assets[c.asset]?.kind === 'audio')).map((clip) => ({ track, clip })))
+    .flatMap((track) => track.clips.filter(isMedia).filter((c) => !c.muted && !c.off && (p.assets[c.asset]?.hasAudio || p.assets[c.asset]?.kind === 'audio')).map((clip) => ({ track, clip })))
 }
 
 export const DUCK_RATE = 50

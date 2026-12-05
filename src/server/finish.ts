@@ -54,7 +54,7 @@ const srtTime = (t: number) => {
   return `${p(Math.floor(ms / 3_600_000))}:${p(Math.floor(ms / 60_000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`
 }
 export function srt(p: Project): string {
-  const lines = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText).filter((c) => (c.style ?? 'caption').startsWith('caption'))).sort((a, b) => a.start - b.start)
+  const lines = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText).filter((c) => !c.off && (c.style ?? 'caption').startsWith('caption'))).sort((a, b) => a.start - b.start)
   return lines.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.start + c.dur)}\n${c.text}${c.sub ? `\n${c.sub}` : ''}\n`).join('\n')
 }
 

@@ -26,7 +26,7 @@ export function covered(p: Project, c: TextClip): string[] {
 /** every text that is covered for long enough to matter, in plain words */
 export async function coveredTexts(p: Project): Promise<string[]> {
   if (!safeZones(p).length) return []
-  const all = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText))
+  const all = p.tracks.filter((t) => t.kind === 'text' && !t.hidden).flatMap((t) => t.clips.filter(isText).filter((c) => !c.off))
   await Promise.all(all.flatMap((c) => [loadFont(styleOf(p, c).font), loadFont(styleOf(p, c).subFont)]))
   await document.fonts.ready
   return all

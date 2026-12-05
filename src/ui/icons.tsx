@@ -45,6 +45,10 @@ const P: Record<string, string> = {
   replay: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.500h4.500M10.500 9v6l4.500-3z',
   safe: 'M6 3h12v18H6zM6 7h12M6 16h12',
   link: 'M9 12h6M10 8H8a4 4 0 0 0 0 8h2M14 8h2a4 4 0 0 1 0 8h-2',
+  pointer: 'M6 3.500l12.500 9.300-5.600 1 3.100 5.800-2.400 1.300-3.100-5.800L6 18.500z',
+  blade: 'M5 19 15 9M13 5.500l5.500 5.500-3 3L10 8.500zM4 20h4',
+  skim: 'M7.500 3.500h9V8L12 11.500 7.500 8zM12 11.500V21M4 21h16',
+  keyboard: 'M3 6.500h18v11H3zM6.500 10h.01M10 10h.01M13.500 10h.01M17 10h.01M8 14h8',
   rotate: 'M19 12a7 7 0 1 1-2.200-5.100M19 4v4h-4',
 }
 const FILLED = new Set(['play', 'pause'])

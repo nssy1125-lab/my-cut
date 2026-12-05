@@ -146,7 +146,7 @@ function menu() {
       ...(MAC ? [{ role: 'appMenu' as const }] : []),
       // undo, copy and delete belong to the editor itself, so only text fields get the system ones
       { label: '编辑', submenu: [{ role: 'cut', label: '剪切' }, { role: 'copy', label: '复制' }, { role: 'paste', label: '粘贴' }] },
-      { label: '显示', submenu: [{ role: 'reload', label: '重新载入' }, { role: 'toggleDevTools', label: '开发者工具' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全屏' }] },
+      { label: '显示', submenu: [{ role: 'reload', label: '重新载入', accelerator: 'CmdOrCtrl+Shift+R' }, { role: 'toggleDevTools', label: '开发者工具' }, { type: 'separator' }, { role: 'togglefullscreen', label: '全屏' }] },
       { role: 'windowMenu', label: '窗口' },
     ]),
   )

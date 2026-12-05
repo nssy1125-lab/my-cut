@@ -56,6 +56,14 @@ function Importer({ ed, native, what }: { ed: Editor; native: boolean; what: str
           if (paths.length) await ed.addFiles(paths)
         })
       : input.current?.click()
+  // ⌘I
+  const pickRef = useRef(pick)
+  pickRef.current = pick
+  useEffect(() => {
+    const go = () => pickRef.current()
+    window.addEventListener('mycut-import', go)
+    return () => window.removeEventListener('mycut-import', go)
+  }, [])
   return (
     <>
       <button className="importer" title={what} disabled={busy} onClick={pick}>

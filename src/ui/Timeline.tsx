@@ -142,7 +142,7 @@ const ClipView = memo(function ClipView({ folder, c, t, a, d, fps, pps, va, vb, 
   const sound = t.kind === 'audio' && isMedia(c)
   return (
     <div
-      className={`clip k-${look}${flat ? ' flat' : ''}${lost ? ' lost' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted ? ' off' : ''}`}
+      className={`clip k-${look}${flat ? ' flat' : ''}${lost ? ' lost' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted || c.off ? ' off' : ''}`}
       style={{ left, width: w, height: h, transform: ghost ? `translateX(${ghost}px)` : undefined }}
       data-clip={c.id}
       onPointerDown={(e) => onDown(e, c, t, 'body')}
@@ -157,6 +157,7 @@ const ClipView = memo(function ClipView({ folder, c, t, a, d, fps, pps, va, vb, 
           {look === 'trans' && <b className="sign"><Icon n="bow" size={12} /></b>}
           {isMedia(c) && c.speed && c.speed !== 1 ? <b><Icon n="gauge" size={11} /> {c.speed}x</b> : null}
           {isMedia(c) && d?.state === 'working' ? <b>{Math.round((d.progress ?? 0) * 100)}%</b> : null}
+          {c.off && <b>已停用</b>}
           {name && <b>{name}</b>}
           {t.kind === 'video' && !flat && <b>{long(c.dur, fps)}</b>}
         </span>
@@ -200,8 +201,9 @@ function Ruler({ pps, va, vb, total, fps }: { pps: number; va: number; vb: numbe
 export type Menu = { x: number; y: number; items: ([string, () => void] | null)[] }
 
 export function Timeline({ ed }: { ed: Editor }) {
-  const [real, sel, derived, solo] = useEd(ed, (s) => [s.p, s.sel, s.derived, s.solo] as const)
+  const [real, sel, derived, solo, tool] = useEd(ed, (s) => [s.p, s.sel, s.derived, s.solo, s.tool] as const)
   const box = useRef<HTMLDivElement>(null)
+  const hoverLine = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const [view, setView] = useState({ left: 0, w: 1000, h: 350 })
   /** what it would be like if it were let go of now */
@@ -414,6 +416,13 @@ export function Timeline({ ed }: { ed: Editor }) {
     (e: RP, c: Clip, t: Track, part: 'body' | 'l' | 'r' | 'vol') => {
       if (e.button) return
       e.stopPropagation()
+      if (ed.state.tool === 'blade' && part === 'body' && !t.locked) {
+        // 分割模式: the click cuts there; with shift every row is cut
+        const at = timeAt(e.clientX)
+        const ids = e.shiftKey ? ed.state.p.tracks.filter((o) => !o.locked).flatMap((o) => o.clips.map((x) => x.id)) : [c.id]
+        ed.edit((p) => split(p, at, ids))
+        return
+      }
       const was = ed.state.sel
       const many = e.shiftKey || e.metaKey || e.ctrlKey
       const had = was.includes(c.id)
@@ -508,6 +517,7 @@ export function Timeline({ ed }: { ed: Editor }) {
           null,
           ...(isMedia(c) && a?.hasAudio ? ([[c.muted ? '打开声音' : '静音', () => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, muted: !c.muted } : o)))]] as [string, () => void][]) : []),
           ...(isMedia(c) && a?.hasAudio && t.kind === 'video' ? ([['分离声音到音轨', () => ed.edit((x) => detachAudio(x, c.id))]] as [string, () => void][]) : []),
+          [c.off ? '启用片段 (V)' : '停用片段 (V)', () => ed.edit((x) => patchClip(x, ids, (o) => ({ ...o, off: c.off ? undefined : true })))],
           ['删除', () => ed.edit((x) => remove(x, ids))],
         ],
       })
@@ -630,12 +640,33 @@ export function Timeline({ ed }: { ed: Editor }) {
       ],
     })
   }
+  // a thin line under the mouse: where the blade cuts, and the moment 预览轴 shows
+  const hover = (e: RP) => {
+    const l = hoverLine.current
+    if (!l) return
+    const st = ed.state
+    const x = e.clientX - box.current!.getBoundingClientRect().left
+    if (!(st.tool === 'blade' || st.skim) || e.buttons || x <= HEAD || guess) {
+      l.style.display = 'none'
+      if (st.skim) ed.player?.skim(null)
+      return
+    }
+    const p = st.p
+    const t = Math.min(duration(p), Math.max(0, Math.round(timeAt(e.clientX) * p.fps) / p.fps))
+    l.style.display = 'block'
+    l.style.transform = `translateX(${X0 + t * zoomRef.current}px)`
+    if (st.skim) ed.player?.skim(t)
+  }
+  const unhover = () => {
+    if (hoverLine.current) hoverLine.current.style.display = 'none'
+    if (ed.state.skim) ed.player?.skim(null)
+  }
   const va = Math.max(0, view.left - (X0 - HEAD) - 50)
   const vb = view.left + view.w - X0 + 50
   const width = X0 + Math.max(view.w - X0, Math.max(total, duration(p)) * pps + 300)
 
   return (
-    <div className={guess ? 'timeline dropping' : 'timeline'} ref={box} onDragEnter={dragOver} onDragOver={dragOver} onDragLeave={left} onDrop={(e) => void drop(e)}>
+    <div className={`timeline${guess ? ' dropping' : ''}${tool === 'blade' ? ' blade' : ''}`} ref={box} onPointerMove={hover} onPointerLeave={unhover} onDragEnter={dragOver} onDragOver={dragOver} onDragLeave={left} onDrop={(e) => void drop(e)}>
       <div className="tl-inner" ref={inner} style={{ width, minHeight: '100%' }} onPointerDown={empty}>
         <div className="ruler" style={{ height: RULER }} onPointerDown={(e) => { e.stopPropagation(); if (e.clientX - box.current!.getBoundingClientRect().left > HEAD) scrub(e) }}>
           <div className="corner" style={{ width: HEAD }} />
@@ -694,6 +725,7 @@ export function Timeline({ ed }: { ed: Editor }) {
           )
         })}
         {line !== null && <div className="snapline" style={{ left: X0 + line * pps, height }} />}
+        <div className="hoverline" ref={hoverLine} style={{ height, display: 'none' }} />
         {band && <div className="band" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
         <Playhead ed={ed} pps={pps} height={height} />
       </div>

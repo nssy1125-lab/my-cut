@@ -7,7 +7,7 @@ import { levelOf } from '../shared/level'
 import { api } from './api'
 import { resize, SIZES } from '../shared/lines'
 import { Icon } from './icons'
-import { keys, MAC } from './keys'
+import { keys, MAC, SHORTCUTS } from './keys'
 import { fixHl } from './Panels'
 import { styleName, useEd, useTime, type Editor } from './store'
 import { focusIn } from './windows'
@@ -61,8 +61,18 @@ function Hue({ label, v, on }: { label: string; v: string; on: (v: string) => vo
 
 /** one part at a time; it stays on the same part when another clip is picked */
 let lastTab = ''
+/** open a part from outside, e.g. ⌘R for 变速 */
+export function showTab(name: string) {
+  lastTab = name
+  window.dispatchEvent(new CustomEvent('mycut-tab', { detail: name }))
+}
 function Tabs({ all }: { all: ([string, ReactNode] | false)[] }) {
   const [tab, setTab] = useState(lastTab)
+  useEffect(() => {
+    const go = (e: Event) => setTab((e as CustomEvent<string>).detail)
+    window.addEventListener('mycut-tab', go)
+    return () => window.removeEventListener('mycut-tab', go)
+  }, [])
   const list = all.filter((x) => !!x)
   const now = list.find(([n]) => n === tab) ?? list[0]
   return (
@@ -438,8 +448,9 @@ function FilmSettings({ ed, p }: { ed: Editor; p: Project }) {
       </Sec>
       <Sec title="快捷键" shut>
         <dl className="keys">
-          {[['空格', '播放 / 暂停'], ['S 或 ⌘B', '在播放头分割'], ['Q / W', '剪掉播放头左边 / 右边'], ['Delete', '删除选中的'], ['← →', '前后一格（按住 Shift 一秒）'], ['↑ ↓', '跳到上 / 下一个剪接点'], ['⌘Z / ⇧⌘Z', '撤销 / 重做'], ['⌘C ⌘V ⌘D', '复制、粘贴、再来一份'], ['⌘A', '全选'], ['M', '加备注'], ['N', '吸附开关'], ['＋ − / ⇧Z', '时间轴放大缩小 / 全部显示'], ['⌘E', '导出']].map(([k, v]) => (<div key={k}><dt>{keys(k)}</dt><dd>{v}</dd></div>))}
+          {SHORTCUTS.flatMap(([, l]) => l).filter(([k]) => ['空格', '⌘B', 'Q / W', 'B', 'J / K / L', 'S', 'V', '⌘Z / ⇧⌘Z'].includes(k)).map(([k, v]) => (<div key={k}><dt>{keys(k)}</dt><dd>{v}</dd></div>))}
         </dl>
+        <button className="wide" onClick={() => window.dispatchEvent(new Event('mycut-keys'))}>看全部快捷键（{keys('⌘/')}）</button>
       </Sec>
     </>
   )

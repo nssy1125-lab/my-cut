@@ -31,6 +31,10 @@ export interface State {
   canRedo: boolean
   toasts: Toast[]
   snap: boolean
+  /** what a click on a clip does: pick it, or cut it there (剪映的 A / B) */
+  tool: 'select' | 'blade'
+  /** the picture follows the mouse over the timeline (预览轴, S) */
+  skim: boolean
   /** pixels per second on the timeline */
   pps: number
   /** only these tracks are heard; for listening, never in the finished film */
@@ -92,7 +96,7 @@ export class Editor {
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
-    this.state = { p: o.project, line: o.line, lines: o.lines, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
+    this.state = { p: o.project, line: o.line, lines: o.lines, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, tool: 'select', skim: false, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {

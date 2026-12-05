@@ -196,7 +196,16 @@ export class Player {
     else if (!this.playing && before !== p) void this.still()
   }
 
+  /** the moment shown while the mouse runs over the timeline (预览轴); the playhead stays */
+  private peek: number | null = null
+  skim(t: number | null) {
+    if (this.playing || t === this.peek) return
+    this.peek = t === null ? null : Math.min(Math.max(0, t), Math.max(0, duration(this.p)))
+    void this.still()
+  }
+
   seek(t: number) {
+    this.peek = null
     this.t = Math.min(Math.max(0, t), Math.max(0, duration(this.p)))
     this.onTime(this.t)
     if (this.playing) this.restart()
@@ -215,7 +224,7 @@ export class Player {
         this.stillAgain = false
         const p = this.p
         const last = Math.max(0, frame(p, duration(p)) - 1)
-        const k = Math.min(last, Math.floor(this.t * p.fps + 1e-3))
+        const k = Math.min(last, Math.floor((this.peek ?? this.t) * p.fps + 1e-3))
         const got = new Map<string, VideoSample | null>()
         await Promise.all(
           visible(p, k)
@@ -292,6 +301,7 @@ export class Player {
   async play() {
     if (this.playing) return
     if (this.t >= duration(this.p) - 1.5 / this.p.fps) this.t = 0
+    this.peek = null
     this.playing = true
     this.onState(true)
     await this.begin()
