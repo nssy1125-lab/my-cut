@@ -417,11 +417,14 @@ export class Compositor {
     }
     const cu = hasCurves(c)
     gl.uniform1i(loc.hasCurves, cu ? 1 : 0)
-    gl.activeTexture(gl.TEXTURE3)
-    gl.bindTexture(gl.TEXTURE_2D, cu ? this.cached(`curves:${curveKey(c)}`, () => this.table2(curveTable(c))) : this.none2)
+    // made first: making one switches the active unit back to 0
+    const curves = cu ? this.cached(`curves:${curveKey(c)}`, () => this.table2(curveTable(c))) : this.none2
     const lt = lutOf(c, this.folder)
+    const lut = lt ? this.cached(`lut:${lt.key}`, () => this.table3(lt.lut.data, lt.lut.n)) : this.none3
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, curves)
     gl.activeTexture(gl.TEXTURE2)
-    gl.bindTexture(gl.TEXTURE_3D, lt ? this.cached(`lut:${lt.key}`, () => this.table3(lt.lut.data, lt.lut.n)) : this.none3)
+    gl.bindTexture(gl.TEXTURE_3D, lut)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform1f(loc.lutMix, lt ? (c.lut?.mix ?? 100) / 100 : 0)
     gl.uniform1f(loc.lutN, lt?.lut.n ?? 1)
