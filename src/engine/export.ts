@@ -7,7 +7,8 @@ import type { ExportOptions, ExportResult } from '../server/finish'
 import { duration, frame, isAdjust, isMedia, safeZones, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule, wav } from './audio'
 import { forgetTexts, layers, visible } from './compose'
-import { Reader } from './frames'
+import { pretty } from './face'
+import { DeepReader, Reader, type Planes } from './frames'
 import { Compositor } from './gl'
 import { fileLut, lutError } from './grade'
 import { Media, meet, pictureOf } from './player'
@@ -23,6 +24,10 @@ const send = async (url: string, method: string, b: BodyInit) => {
 /** frames k0..k1 in order, drawn on the canvas; `each` is awaited before the next one */
 export async function film(p: Project, media: Media, gl: Compositor, k0: number, k1: number, each: (k: number) => Promise<void>, cancelled: () => boolean = () => false) {
   const readers = new Map<string, Reader>()
+  // log footage is read again from the original, with all its bits; the copy if that fails
+  const deep = new Map<string, DeepReader>()
+  const shallow = new Set<string>()
+  const full = (c: MediaClip) => !!media.derived[c.asset]?.deep && !pretty(c.beauty) && !shallow.has(c.id)
   try {
     for (let k = k0; k < k1; k++) {
       if (cancelled()) throw new Error('已取消')
@@ -33,24 +38,53 @@ export async function film(p: Project, media: Media, gl: Compositor, k0: number,
           r.close()
           readers.delete(id)
         }
+      for (const [id, r] of deep)
+        if (!ids.has(id)) {
+          r.close()
+          deep.delete(id)
+        }
+      const planes = new Map<string, { planes: Planes; key: string }>()
+      for (const c of now) {
+        if (!full(c)) continue
+        if (!deep.has(c.id)) deep.set(c.id, new DeepReader(media.folder, p, c, k))
+        const got = await deep
+          .get(c.id)!
+          .frame(k)
+          .catch((e: Error) => {
+            console.warn(`「${p.assets[c.asset]?.name}」读不到原片，改用预览档：${e.message}`)
+            return null
+          })
+        if (got) planes.set(c.id, got)
+        else {
+          deep.get(c.id)!.close()
+          deep.delete(c.id)
+          shallow.add(c.id)
+        }
+      }
       for (const c of now) {
         const u = media.url(c.asset)
-        if (!readers.has(c.id) && u) readers.set(c.id, new Reader(u, p, c, k, (s) => void meet(media, c, p, s)))
+        if (!planes.has(c.id) && !readers.has(c.id) && u) readers.set(c.id, new Reader(u, p, c, k, (s) => void meet(media, c, p, s)))
       }
-      const got = new Map(await Promise.all(now.map(async (c) => [c.id, (await readers.get(c.id)?.at(k)) ?? null] as const)))
-      for (const c of now) if (!got.get(c.id)) throw new Error(`第 ${(k / p.fps).toFixed(2)} 秒读不到「${p.assets[c.asset]?.name}」的画面`)
-      await Promise.all(visible(p, k).filter(isMedia).map((c) => meet(media, c, p, got.get(c.id) ?? null)))
+      const got = new Map(await Promise.all(now.filter((c) => !planes.has(c.id)).map(async (c) => [c.id, (await readers.get(c.id)?.at(k)) ?? null] as const)))
+      for (const c of now) if (!planes.has(c.id) && !got.get(c.id)) throw new Error(`第 ${(k / p.fps).toFixed(2)} 秒读不到「${p.assets[c.asset]?.name}」的画面`)
+      await Promise.all(visible(p, k).filter(isMedia).filter((c) => !planes.has(c.id)).map((c) => meet(media, c, p, got.get(c.id) ?? null)))
       const open: VideoFrame[] = []
       gl.draw(
         p.width,
         p.height,
-        layers(p, k, (c) => pictureOf(media, c, p, got.get(c.id) ?? null, open)),
+        layers(p, k, (c) => {
+          const d = planes.get(c.id)
+          return d ? { src: d.planes, key: d.key, w: d.planes.w, h: d.planes.h } : pictureOf(media, c, p, got.get(c.id) ?? null, open)
+        }),
+        {},
+        k,
       )
       for (const f of open) f.close()
       await each(k)
     }
   } finally {
     for (const r of readers.values()) r.close()
+    for (const r of deep.values()) r.close()
   }
 }
 

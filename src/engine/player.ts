@@ -305,6 +305,7 @@ export class Player {
       p.height,
       layers(p, k, (c) => pictureOf(this.media, c, p, sample(c), open)),
       this.view,
+      k,
     )
     for (const f of open) f.close()
   }

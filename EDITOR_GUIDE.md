@@ -135,12 +135,16 @@ export default (p, m, ctx) => {
 | --- | --- |
 | `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows` | −100 到 100 |
 | `vignette` | 暗角 0–100 |
+| `grain` `grainSize` | 胶片颗粒 0–100，和颗粒粗细（0 细，100 像 16mm；不写是 35） |
+| `halation` `halationSize` | 光晕：很亮的地方周围一圈红橙色的光，0–100，和它散开多远（不写是 40） |
 | `lift` `gamma` `gain` `offset` | 色轮：暗部、中间调、亮部、整体。`{ "x": 30, "y": -10, "l": 5 }`：`x` `y` 是圆点位置（−100 到 100，右边红、上面黄绿、左边青、下面蓝紫），`l` 是明暗 |
 | `curves` | `{ "m": [[0,0],[0.25,0.2],[0.75,0.8],[1,1]] }`，点是 0–1，`m` 亮度，`r` `g` `b` 单色 |
 | `hues` | 色相曲线 `hue` `sat` `lum`：`[[色相 0–1, 值 0–1]]`，0.5 是不变，例如 `{ "sat": [[0.6, 0.8]] }` 天空更蓝 |
 | `lut` | `{ "look": "teal-orange", "mix": 80 }`；内建的有 `teal-orange` `film` `fade` `mono` `cool` `warm` `kodak` `cyber` `vivid` `moody`。或 `{ "file": "xxx.cube" }`，档案在项目的 `.cut/luts/` |
 | `local` | 只调一部分：`key`（`hue` 0–360、`width`、`sat` `lum` 范围 0–100、`soft`）和／或 `shape`（`kind` `circle` 或 `rect`，`x` `y` 中心、`w` `h` 半宽半高，都是画面的 0–1，`soft` `rot`），`invert` 反选，再写 `exposure` `contrast` `saturation` `temperature` `tint` `hue` |
 | `match` | 镜头匹配算出来的 `{ "gain": [r,g,b], "add": [r,g,b] }`，不要自己写 |
+
+10-bit 的素材（Apple Log 等）：预览档是 10-bit HEVC，出片时从原片重新读，调得很重也不会有色块。
 
 **调节图层** `type: "adjust"`：放在主轨道以外的画面轨道（例如「特效」），在它这段时间里调它下面所有画面的颜色，字幕在它上面就不会被调。属性：`start` `dur` `color` `opacity`（强度 0–1）`fadeIn` `fadeOut` `name`。
 

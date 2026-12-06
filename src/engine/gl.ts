@@ -3,7 +3,8 @@
 
 import type { Beauty, Color } from '../shared/model'
 import { pretty, type Face } from './face'
-import { BASIC, curveKey, curveTable, graded, hasCurves, hasWheels, LOCAL, lutOf, SIZE, wheels } from './grade'
+import { isPlanes, type Planes } from './frames'
+import { BASIC, curveKey, curveTable, FILM, graded, hasCurves, hasWheels, LOCAL, lutOf, SIZE, wheels } from './grade'
 
 const VS = `#version 300 es
 in vec2 p; out vec2 uv;
@@ -22,6 +23,7 @@ uniform sampler2D tex; uniform float alpha, blur; uniform vec2 crop;
 uniform float exposure, contrast, saturation, temperature, tint, highlights, shadows, vignette;
 uniform bool grade, raw, showMask, flip;
 uniform float split; uniform vec2 size;
+uniform float grain, grainSize, halation, haloLod, seed;
 uniform bool hasMatch, hasWheels, hasCurves;
 uniform vec3 mGain, mAdd, lift, gammaE, gainV, offsetV;
 uniform sampler2D curves;
@@ -127,6 +129,18 @@ float picked(vec3 src) {
   }
   return invert ? 1.0 - m : m;
 }
+float hash(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+/** smooth noise about -1..1, grains s px across, new for every frame */
+float noise(vec2 x, float s, float k) {
+  vec2 q = x / s; vec2 i = floor(q); vec2 f = q - i; f = f * f * (3.0 - 2.0 * f);
+  float a = hash(vec3(i, seed + k)), b = hash(vec3(i + vec2(1.0, 0.0), seed + k));
+  float c = hash(vec3(i + vec2(0.0, 1.0), seed + k)), d = hash(vec3(i + 1.0, seed + k));
+  return (mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5) * 2.0;
+}
 void main() {
   vec2 u = (uv - 0.5) * crop + 0.5;
   if (face) u = reshape(u);
@@ -181,15 +195,63 @@ void main() {
       r = mix(r, texture(lut, x).rgb, lutMix);
     }
     if (showMask && localOn > 0) r = mix(vec3(dot(r, L)) * 0.3 + 0.08, r, m);
+    if (halation > 0.0) {
+      // light that went through the film and came back off its back: a red-orange rim on the dark side of what is very bright
+      vec3 near = textureLod(tex, u, haloLod).rgb, far = textureLod(tex, u, haloLod + 1.5).rgb;
+      float glow = smoothstep(0.3, 0.8, dot(near * 0.5 + far * 0.5, L));
+      float self = smoothstep(0.3, 0.8, dot(src, L));
+      float rim = max(glow - self, 0.0);
+      r += vec3(1.0, 0.32, 0.12) * rim * halation * 1.4 * (1.0 - clamp(r, 0.0, 1.0) * 0.5);
+    }
     vec2 d = (uv - 0.5) * 2.0;
     r *= 1.0 - vignette * smoothstep(0.35, 1.5, length(d)) * 0.95;
+    if (grain > 0.0) {
+      // most in the middle tones, as on film; a little of it in colour
+      float l = clamp(dot(r, L), 0.0, 1.0);
+      float s = 1.0 + grainSize * 2.5;
+      float n = noise(gl_FragCoord.xy, s, 0.0) * 0.7 + noise(gl_FragCoord.xy, s * 0.5, 7.0) * 0.3;
+      vec3 tint_ = vec3(noise(gl_FragCoord.xy, s, 13.0), noise(gl_FragCoord.xy, s, 29.0), noise(gl_FragCoord.xy, s, 41.0)) * 0.25;
+      r += (n + tint_) * grain * 0.11 * (0.25 + 3.0 * l * (1.0 - l));
+    }
     c.rgb = clamp(r, 0.0, 1.0) * c.a;
   }
   o = c * alpha;
 }`
 
+/** a whole-picture pass: the finished picture onto the screen, or 10-bit planes into a texture */
+const FULL_VS = `#version 300 es
+in vec2 p; out vec2 uv;
+void main() { uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`
+// to 8 bits at the very end, with a little noise so a smooth sky stays smooth
+const SHOW_FS = `#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o; uniform sampler2D tex;
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() {
+  vec3 c = texture(tex, uv).rgb;
+  float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 71.3) - 1.0;
+  o = vec4(clamp(c, 0.0, 1.0) + n / 255.0, 1.0);
+}`
+// 10-bit 4:2:0 (as ffmpeg gives it, BT.709, video levels) into colours
+const YUV_FS = `#version 300 es
+precision highp float; precision highp usampler2D;
+uniform usampler2D Y, U, V; out vec4 o;
+float at(usampler2D t, vec2 q) {
+  ivec2 m = textureSize(t, 0) - 1;
+  vec2 f = q - 0.5; ivec2 i = ivec2(floor(f)); vec2 w = f - vec2(i);
+  float a = float(texelFetch(t, clamp(i, ivec2(0), m), 0).r), b = float(texelFetch(t, clamp(i + ivec2(1, 0), ivec2(0), m), 0).r);
+  float c = float(texelFetch(t, clamp(i + ivec2(0, 1), ivec2(0), m), 0).r), d = float(texelFetch(t, clamp(i + ivec2(1, 1), ivec2(0), m), 0).r);
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+void main() {
+  float y = (float(texelFetch(Y, ivec2(gl_FragCoord.xy), 0).r) - 64.0) / 876.0;
+  vec2 q = gl_FragCoord.xy * 0.5;
+  float cb = (at(U, q) - 512.0) / 896.0, cr = (at(V, q) - 512.0) / 896.0;
+  o = vec4(y + 1.5748 * cr, y - 0.18732 * cb - 0.46812 * cr, y + 1.8556 * cb, 1.0);
+}`
+
 export interface Layer {
-  src: TexImageSource
+  src: TexImageSource | Planes
   /** changes when the picture does; the same key is not uploaded twice */
   key: string
   w: number
@@ -224,7 +286,7 @@ export interface View {
 }
 
 const COLORS = BASIC
-const U = ['hasMatch', 'hasWheels', 'hasCurves', 'mGain', 'mAdd', 'lift', 'gammaE', 'gainV', 'offsetV', 'curves', 'lut', 'lutMix', 'lutN', 'localOn', 'useKey', 'useShape', 'invert', 'shapeRect', 'keyA', 'keyB', 'shapeA', 'shapeB', 'localA', 'localB', 'raw', 'showMask', 'flip', 'split']
+const U = ['haloLod', 'seed', 'hasMatch', 'hasWheels', 'hasCurves', 'mGain', 'mAdd', 'lift', 'gammaE', 'gainV', 'offsetV', 'curves', 'lut', 'lutMix', 'lutN', 'localOn', 'useKey', 'useShape', 'invert', 'shapeRect', 'keyA', 'keyB', 'shapeA', 'shapeB', 'localA', 'localB', 'raw', 'showMask', 'flip', 'split']
 
 export class Compositor {
   private gl: WebGL2RenderingContext
@@ -236,30 +298,52 @@ export class Compositor {
   private screen: { t: WebGLTexture; w: number; h: number } | null = null
   private none3: WebGLTexture
   private none2: WebGLTexture
-  private last: { W: number; H: number; layers: { slot: string; layer: Layer }[] } | null = null
+  private last: { W: number; H: number; layers: { slot: string; layer: Layer }[]; frame: number } | null = null
+  private prog: WebGLProgram
+  private show: WebGLProgram
+  private yuv: WebGLProgram
+  /** float colours can be drawn into: the picture is put together in 16 bits, not 8 */
+  private half: boolean
+  /** where the layers are put together before the screen */
+  private work: { f: WebGLFramebuffer; t: WebGLTexture; w: number; h: number } | null = null
+  private planeFb: WebGLFramebuffer
+  private planeTex: WebGLTexture[]
 
   constructor(readonly canvas: HTMLCanvasElement | OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: true }) as WebGL2RenderingContext | null
     if (!gl) throw new Error('这台电脑不支持 WebGL2')
     this.gl = gl
-    const prog = gl.createProgram()!
-    for (const [type, code] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]] as const) {
-      const s = gl.createShader(type)!
-      gl.shaderSource(s, code)
-      gl.compileShader(s)
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-      gl.attachShader(prog, s)
+    this.half = !!gl.getExtension('EXT_color_buffer_float')
+    const program = (vs: string, fs: string) => {
+      const prog = gl.createProgram()!
+      for (const [type, code] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+        const s = gl.createShader(type)!
+        gl.shaderSource(s, code)
+        gl.compileShader(s)
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
+        gl.attachShader(prog, s)
+      }
+      gl.bindAttribLocation(prog, 0, 'p')
+      gl.linkProgram(prog)
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog) ?? 'shader')
+      return prog
     }
-    gl.linkProgram(prog)
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(prog) ?? 'shader')
+    this.show = program(FULL_VS, SHOW_FS)
+    gl.useProgram(this.show)
+    gl.uniform1i(gl.getUniformLocation(this.show, 'tex'), 0)
+    this.yuv = program(FULL_VS, YUV_FS)
+    gl.useProgram(this.yuv)
+    for (const [i, n] of ['Y', 'U', 'V'].entries()) gl.uniform1i(gl.getUniformLocation(this.yuv, n), 4 + i)
+    this.planeFb = gl.createFramebuffer()!
+    this.planeTex = [0, 1, 2].map(() => gl.createTexture()!)
+    const prog = (this.prog = program(VS, FS))
     gl.useProgram(prog)
     const b = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, b)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    const a = gl.getAttribLocation(prog, 'p')
-    gl.enableVertexAttribArray(a)
-    gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0)
-    for (const u of ['pic', 'at', 'size', 'rot', 'tex', 'alpha', 'blur', 'crop', 'grade', 'face', 'mask', 'aspect', 'slim', 'chin', 'eyes', 'nose', 'mouth', 'smoothing', 'white', 'mid', 'right', 'up', 'noseAt', 'mouthAt', 'half_', 'skin', 'eyesAt', 'box', 'eye', 'mouthW', ...COLORS, ...U]) this.loc[u] = gl.getUniformLocation(prog, u)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    for (const u of [...FILM, 'pic', 'at', 'size', 'rot', 'tex', 'alpha', 'blur', 'crop', 'grade', 'face', 'mask', 'aspect', 'slim', 'chin', 'eyes', 'nose', 'mouth', 'smoothing', 'white', 'mid', 'right', 'up', 'noseAt', 'mouthAt', 'half_', 'skin', 'eyesAt', 'box', 'eye', 'mouthW', ...COLORS, ...U]) this.loc[u] = gl.getUniformLocation(prog, u)
     gl.uniform1i(this.loc.tex, 0)
     gl.uniform1i(this.loc.mask, 1)
     gl.uniform1i(this.loc.lut, 2)
@@ -306,6 +390,53 @@ export class Compositor {
     return e.t
   }
 
+  /** an empty picture to draw into: 16-bit when the card can */
+  private blank(w: number, h: number, t = this.gl.createTexture()!) {
+    const { gl } = this
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    if (this.half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
+    return t
+  }
+
+  /** 10-bit planes into texture `t` (left bound on unit 0), keeping their bits */
+  private planes(t: WebGLTexture, f: Planes, W: number, H: number) {
+    const { gl } = this
+    const { w, h, data } = f
+    const cw = w >> 1
+    const ch = h >> 1
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2)
+    const parts: [number, number, number][] = [
+      [0, w, h],
+      [w * h, cw, ch],
+      [w * h + cw * ch, cw, ch],
+    ]
+    for (const [i, [at, pw, ph]] of parts.entries()) {
+      gl.activeTexture(gl.TEXTURE4 + i)
+      gl.bindTexture(gl.TEXTURE_2D, this.planeTex[i])
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16UI, pw, ph, 0, gl.RED_INTEGER, gl.UNSIGNED_SHORT, data.subarray(at, at + pw * ph))
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.activeTexture(gl.TEXTURE0)
+    this.blank(w, h, t)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.planeFb)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
+    gl.viewport(0, 0, w, h)
+    gl.useProgram(this.yuv)
+    gl.disable(gl.BLEND)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    gl.enable(gl.BLEND)
+    gl.useProgram(this.prog)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.work!.f)
+    gl.viewport(0, 0, W, H)
+    gl.bindTexture(gl.TEXTURE_2D, t)
+  }
+
   /** the colour of the picture at (x, y), px from the top left, as last drawn */
   pixel(x: number, y: number): [number, number, number] {
     const { gl } = this
@@ -319,20 +450,34 @@ export class Compositor {
 
   /** the last picture once more, looked at another way (nothing is uploaded again) */
   again(view?: View) {
-    if (this.last) this.draw(this.last.W, this.last.H, this.last.layers, view)
+    if (this.last) this.draw(this.last.W, this.last.H, this.last.layers, view, this.last.frame)
   }
 
   /** `slot` names a texture that is used again for the next picture of the same layer */
-  draw(W: number, H: number, layers: { slot: string; layer: Layer }[], view: View = {}) {
+  /** `frame` (of the timeline) picks the film grain, so the same frame always has the same */
+  draw(W: number, H: number, layers: { slot: string; layer: Layer }[], view: View = {}, frame = 0) {
     const { gl, loc } = this
-    this.last = { W, H, layers }
+    this.last = { W, H, layers, frame }
     gl.uniform1i(loc.raw, view.raw ? 1 : 0)
     gl.uniform1f(loc.split, view.split ?? 0)
+    gl.uniform1f(loc.seed, frame % 4096)
     if (this.canvas.width !== W || this.canvas.height !== H) {
       this.canvas.width = W
       this.canvas.height = H
     }
     this.n++
+    if (!this.work || this.work.w !== W || this.work.h !== H) {
+      if (this.work) {
+        gl.deleteFramebuffer(this.work.f)
+        gl.deleteTexture(this.work.t)
+      }
+      const t = this.blank(W, H)
+      const f = gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
+      this.work = { f, t, w: W, h: H }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.work.f)
     gl.viewport(0, 0, W, H)
     gl.clearColor(0, 0, 0, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
@@ -342,14 +487,14 @@ export class Compositor {
       if (l.adjust) {
         if (!this.screen || this.screen.w !== W || this.screen.h !== H) {
           if (this.screen) gl.deleteTexture(this.screen.t)
-          const t = gl.createTexture()!
-          gl.bindTexture(gl.TEXTURE_2D, t)
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
-          for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
-          this.screen = { t, w: W, h: H }
+          this.screen = { t: this.blank(W, H), w: W, h: H }
         }
         gl.bindTexture(gl.TEXTURE_2D, this.screen.t)
         gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, W, H)
+        // halation looks at a blurred copy
+        const glow = (l.color?.halation ?? 0) > 0
+        if (glow) gl.generateMipmap(gl.TEXTURE_2D)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, glow ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
         gl.uniform2f(loc.at, 0, 0)
         gl.uniform2f(loc.size, W, H)
         gl.uniform1f(loc.rot, 0)
@@ -357,7 +502,7 @@ export class Compositor {
         gl.uniform1f(loc.blur, 0)
         gl.uniform2f(loc.crop, 1, 1)
         gl.uniform1i(loc.face, 0)
-        this.grade(slot, l, view)
+        this.grade(slot, l, view, W, H)
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
         continue
       }
@@ -368,7 +513,8 @@ export class Compositor {
       }
       gl.bindTexture(gl.TEXTURE_2D, e.t)
       if (e.key !== l.key) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, l.src)
+        if (isPlanes(l.src)) this.planes(e.t, l.src, W, H)
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, l.src)
         gl.generateMipmap(gl.TEXTURE_2D)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -383,10 +529,18 @@ export class Compositor {
       gl.uniform1f(loc.alpha, l.opacity ?? 1)
       gl.uniform1f(loc.blur, l.blur ? Math.max(0.01, Math.log2(Math.max(l.w, l.h)) - 5) : 0)
       gl.uniform2f(loc.crop, ...(l.crop ?? [1, 1]))
-      this.grade(slot, l, view)
+      this.grade(slot, l, view, l.w, l.h)
       this.face(slot, l)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
+    // onto the screen
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.useProgram(this.show)
+    gl.disable(gl.BLEND)
+    gl.bindTexture(gl.TEXTURE_2D, this.work.t)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    gl.enable(gl.BLEND)
+    gl.useProgram(this.prog)
     for (const [k, e] of this.tex)
       if (this.n - e.used > 90) {
         gl.deleteTexture(e.t)
@@ -394,21 +548,25 @@ export class Compositor {
       }
   }
 
-  private grade(slot: string, l: Layer, view: View) {
+  /** w, h: the size of the picture texture */
+  private grade(slot: string, l: Layer, view: View, w: number, h: number) {
     const { gl, loc } = this
     const c = l.color
     const on = !l.blur && graded(c)
     gl.uniform1i(loc.grade, on ? 1 : 0)
     if (!on || !c) return
     for (const k of COLORS) gl.uniform1f(loc[k], (c[k] ?? 0) / 100)
+    for (const k of FILM) gl.uniform1f(loc[k], (c[k] ?? (k === 'grainSize' ? 35 : 0)) / 100)
+    // the halo reaches 0.4% to 4% of the picture's height
+    gl.uniform1f(loc.haloLod, Math.max(0, Math.log2(Math.max(w, h) * (0.004 + ((c.halationSize ?? 40) / 100) * 0.036))))
     gl.uniform1i(loc.hasMatch, c.match ? 1 : 0)
     if (c.match) {
       gl.uniform3f(loc.mGain, ...c.match.gain)
       gl.uniform3f(loc.mAdd, ...c.match.add)
     }
-    const w = hasWheels(c)
-    gl.uniform1i(loc.hasWheels, w ? 1 : 0)
-    if (w) {
+    const wh = hasWheels(c)
+    gl.uniform1i(loc.hasWheels, wh ? 1 : 0)
+    if (wh) {
       const v = wheels(c)
       gl.uniform3f(loc.lift, ...v.lift)
       gl.uniform3f(loc.gammaE, ...v.gamma)
@@ -498,6 +656,12 @@ export class Compositor {
   dispose() {
     for (const e of this.tex.values()) this.gl.deleteTexture(e.t)
     if (this.screen) this.gl.deleteTexture(this.screen.t)
+    if (this.work) {
+      this.gl.deleteFramebuffer(this.work.f)
+      this.gl.deleteTexture(this.work.t)
+    }
+    for (const t of this.planeTex) this.gl.deleteTexture(t)
+    this.gl.deleteFramebuffer(this.planeFb)
     this.gl.deleteTexture(this.none2)
     this.gl.deleteTexture(this.none3)
     this.tex.clear()

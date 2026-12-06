@@ -13,7 +13,7 @@ import { check, type Project } from '../shared/model'
 import { finish, saveReplay, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
-import { assetFor, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
+import { assetFor, deepRead, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
 import { baked } from '../shared/voice'
 import { HOW, MAC, rename, tool, WIN } from './os'
 import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write } from './store'
@@ -226,6 +226,19 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         const f = sources.get(`${d}\0${u.searchParams.get('asset')}`)
         if (!f) throw new Refused('没有这个素材', 404)
         return sendFile(req, res, f, 'no-cache')
+      }
+      case 'GET deep': {
+        // the original again, with all its bits, for the film
+        const d = dir()
+        const f = sources.get(`${d}\0${u.searchParams.get('asset')}`)
+        if (!f) throw new Refused('没有这个素材', 404)
+        const [from, to, fps, w, h] = ['from', 'to', 'fps', 'w', 'h'].map((k) => Number(u.searchParams.get(k)))
+        if (![from, to, w, h].every(Number.isInteger) || !(fps >= 1 && fps <= 240) || from < 0 || to < from || !(w >= 2 && w <= 8192 && h >= 2 && h <= 8192)) throw new Refused('参数不对')
+        const r = await deepRead(f, { fps, maxW: Math.round(w * 1.5), maxH: Math.round(h * 1.5), from, to })
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-width': String(r.w), 'x-height': String(r.h) })
+        res.on('close', r.stop)
+        r.out.pipe(res)
+        return
       }
       case 'POST import': {
         const d = dir()

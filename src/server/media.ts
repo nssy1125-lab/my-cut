@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import { uid, type Asset, type Project, type Word } from '../shared/model'
 import { bakeKey, filters, FILTERS, type Baked } from '../shared/voice'
 import { listen } from './listen'
-import { picture } from './picture'
+import { deep, deepFrames, picture } from './picture'
 import { ENV, HOW, MAC, rename, tool } from './os'
 import { Refused } from './store'
 
@@ -49,6 +49,12 @@ export interface Probe {
   /** quarter turns to the right to see it upright; null = mirrored too */
   turn: number | null
   codec?: string
+  /** bits per colour: 8, or 10 and more (log footage, HDR) */
+  bits: number
+  /** how brightness and colour are packed, e.g. bt709, bt2020nc */
+  matrix?: string
+  /** 0..255 rather than 16..235 */
+  full: boolean
 }
 
 const IMAGE = /\.(png|jpe?g|webp|heic|avif|bmp|tiff?)$/i
@@ -76,7 +82,19 @@ export async function probe(file: string): Promise<Probe> {
     hlg: v?.color_transfer === 'arib-std-b67' && v?.color_primaries === 'bt2020',
     turn: m.length < 2 ? 0 : m[0][0] * m[1][1] - m[0][1] * m[1][0] <= 0 ? null : (Math.round(Math.atan2(m[0][1], m[0][0]) / (Math.PI / 2)) + 4) % 4,
     codec: v?.codec_name,
+    bits: Math.max(8, Number(v?.bits_per_raw_sample) || 0, /p01|1[026](le|be)?$/.test(v?.pix_fmt ?? '') ? 10 : 8),
+    matrix: v?.color_space,
+    full: v?.color_range === 'pc' || /^yuvj/.test(v?.pix_fmt ?? ''),
   }
+}
+
+/** raw 10-bit frames of a log video, read again from the original: for a film made with all its bits */
+export async function deepRead(file: string, o: { fps: number; maxW: number; maxH: number; from: number; to: number }) {
+  const info = await probe(file)
+  if (!deep(info) || !info.width || !info.height) throw new Refused('这段素材不是 10-bit')
+  const { w, h, args } = deepFrames(file, info, o)
+  const p = spawn(need('ffmpeg'), ['-v', 'error', '-nostdin', ...args], { env: ENV, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  return { w, h, out: p.stdout, stop: () => void p.kill('SIGKILL') }
 }
 
 /** a new asset for a file; nothing is converted yet */
@@ -114,6 +132,10 @@ export interface Derived {
   words?: Word[]
   transcribing?: boolean
   stamp?: string
+  /** bits per colour of `play`; missing = made before 10-bit copies */
+  bits?: number
+  /** the original has more than 8 bits: the film reads it again rather than the copy */
+  deep?: boolean
 }
 
 export const derivedDir = (dir: string) => path.join(dir, '.cut', 'media')
@@ -237,7 +259,10 @@ async function build(dir: string, p: Project, a: Asset, tell: (d: Derived) => vo
         ),
       )
     } else {
-      d.play = rel(await picture(src, info, { fps, maxW, maxH, box }, (args, cwd) => make(`${a.id}.mp4`, args, (t) => progress((t / a.dur) * 0.97), cwd)))
+      const made = await picture(src, info, { fps, maxW, maxH, box }, (args, cwd) => make(`${a.id}.mp4`, args, (t) => progress((t / a.dur) * 0.97), cwd))
+      d.play = rel(made.file)
+      d.bits = made.bits
+      if (deep(info)) d.deep = true
     }
     const ratio = (a.width ?? 9) / (a.height ?? 16)
     const w = Math.max(2, Math.round((STRIP_H * ratio) / 2) * 2)
@@ -277,7 +302,13 @@ export async function ensure(dir: string, p: Project, tell: (id: string, d: Deri
     const stamp = st ? `${st.size}-${Math.round(st.mtimeMs)}-${p.fps}` : null
     const whole = had?.state === 'ready' && [had.play, had.audio, had.strip?.file].every((f) => !f || existsSync(path.join(dir, f)))
     // the original may be gone or on another disk: what was made from it still plays
-    if (whole && (!stamp || had.stamp === stamp)) {
+    // footage of more than 8 bits had an 8-bit copy before: make it again, once
+    if (whole && stamp && had.stamp === stamp && a.kind === 'video' && !a.alpha && had.bits === undefined) {
+      const info = await probe(sourceOf(dir, a)).catch(() => null)
+      if (info && deep(info)) had.state = 'working'
+      else if (info) await saveDerived(dir, a.id, { ...((await readDerived(dir, a.id)) ?? had), bits: 8 })
+    }
+    if (whole && had.state === 'ready' && (!stamp || had.stamp === stamp)) {
       // made before loudness was measured
       if (had.audio && had.lufs === undefined) {
         const { lufs } = await measure(path.join(dir, had.audio)).catch(() => ({ lufs: -70 }))

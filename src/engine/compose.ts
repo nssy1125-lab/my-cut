@@ -2,12 +2,13 @@
 
 import { beats, end, frame, isAdjust, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
 import type { Face } from './face'
+import type { Planes } from './frames'
 import type { Layer } from './gl'
 import { graded } from './grade'
 import { drawText, type TextImage } from './text'
 
 export interface Picture {
-  src: TexImageSource
+  src: TexImageSource | Planes
   key: string
   w: number
   h: number

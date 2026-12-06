@@ -360,11 +360,13 @@ export function lutOf(c: Color | undefined, folder: string): { lut: Lut; key: st
 // ---------- the whole grade ----------
 
 export const BASIC = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'vignette'] as const
+/** what makes it look shot on film, 0..100 */
+export const FILM = ['grain', 'grainSize', 'halation', 'halationSize'] as const
 
 /** something in the grade changes the picture */
 export function graded(c: Color | undefined): boolean {
   if (!c) return false
-  if (BASIC.some((k) => c[k])) return true
+  if (BASIC.some((k) => c[k]) || c.grain || c.halation) return true
   if (hasWheels(c) || hasCurves(c) || (c.lut && (c.lut.look || c.lut.file) && (c.lut.mix ?? 100) > 0) || c.match) return true
   return !!c.local && (c.local.key || c.local.shape) !== undefined && LOCAL.some((k) => c.local![k])
 }

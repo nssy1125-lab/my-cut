@@ -115,3 +115,88 @@ export class Reader {
     this.ping()
   }
 }
+
+/** one 10-bit 4:2:0 frame as it comes out of ffmpeg: Y, then U and V at half size */
+export interface Planes {
+  planes: true
+  w: number
+  h: number
+  data: Uint16Array
+}
+export const isPlanes = (s: unknown): s is Planes => !!s && (s as Planes).planes === true
+
+/** the playing copy's frame number shown at timeline frame k */
+export const copyFrame = (p: Project, c: MediaClip, k: number) => Math.floor(sourceTime(p, c, k) * p.fps + 1e-6)
+
+/**
+ * One clip's frames in order, read again from the original with all their bits (log footage):
+ * for the film only, the preview plays the copy.
+ */
+export class DeepReader {
+  private body: ReadableStreamDefaultReader<Uint8Array> | null = null
+  private left: Uint8Array | null = null
+  private at = -1
+  private now: Planes | null = null
+  private abort = new AbortController()
+
+  constructor(
+    private folder: string,
+    private p: Project,
+    readonly clip: MediaClip,
+    private from: number,
+  ) {}
+
+  private async open() {
+    const { p, clip: c } = this
+    const last = Math.round((c.start + c.dur) * p.fps) - 1
+    const j0 = copyFrame(p, c, this.from)
+    const j1 = Math.max(j0, copyFrame(p, c, Math.max(this.from, last)))
+    const q = new URLSearchParams({ p: this.folder, asset: c.asset, from: String(j0), to: String(j1), fps: String(p.fps), w: String(p.width), h: String(p.height) })
+    const r = await fetch(`/api/deep?${q}`, { signal: this.abort.signal })
+    if (!r.ok || !r.body) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? '读不到原片')
+    this.w = Number(r.headers.get('x-width'))
+    this.h = Number(r.headers.get('x-height'))
+    this.body = r.body.getReader()
+    this.at = j0 - 1
+  }
+  w = 0
+  h = 0
+
+  /** the next whole frame, or null at the end */
+  private async next(): Promise<Planes | null> {
+    const size = this.w * this.h * 3
+    const buf = new Uint8Array(size)
+    let got = 0
+    while (got < size) {
+      if (!this.left?.length) {
+        const { value, done } = await this.body!.read()
+        if (done) return null
+        this.left = value
+      }
+      const n = Math.min(size - got, this.left.length)
+      buf.set(this.left.subarray(0, n), got)
+      this.left = this.left.subarray(n)
+      got += n
+    }
+    return { planes: true, w: this.w, h: this.h, data: new Uint16Array(buf.buffer) }
+  }
+
+  /** exactly frame k of the timeline (the last one there is, past the end of the original) */
+  async frame(k: number): Promise<{ planes: Planes; key: string } | null> {
+    if (!this.body) await this.open()
+    const j = copyFrame(this.p, this.clip, k)
+    while (this.at < j) {
+      const f = await this.next()
+      if (!f) break
+      this.now = f
+      this.at++
+    }
+    return this.now && { planes: this.now, key: `${this.clip.asset}#${this.at}` }
+  }
+
+  close() {
+    this.abort.abort()
+    void this.body?.cancel().catch(() => {})
+    this.now = null
+  }
+}

@@ -40,6 +40,12 @@ export interface Color {
   shadows?: number
   /** 0..100 */
   vignette?: number
+  /** film grain 0..100, and how coarse it is (0 = fine, 100 = 16mm-coarse; 35 when not set) */
+  grain?: number
+  grainSize?: number
+  /** a red-orange glow around very bright parts, as film has; and how far it reaches (40 when not set) */
+  halation?: number
+  halationSize?: number
   /** colour wheels, as in DaVinci: shadows, midtones, highlights, everything */
   lift?: Wheel
   gamma?: Wheel

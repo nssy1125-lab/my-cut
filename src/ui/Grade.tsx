@@ -112,6 +112,14 @@ export function GradeForm({ ed, p, ids, color, adjust }: { ed: Editor; p: Projec
 
       <Looks ed={ed} c={c} set={set} />
 
+      <Sec title="胶片质感" right={<button className="mini" onClick={() => paint((o) => ({ ...o, grain: undefined, grainSize: undefined, halation: undefined, halationSize: undefined }), 'film')}>还原</button>}>
+        <Num label="颗粒" v={c.grain ?? 0} min={0} max={100} base={0} on={(v) => set({ grain: v })} />
+        <Num label="颗粒粗细" v={c.grainSize ?? 35} min={0} max={100} base={35} on={(v) => set({ grainSize: v })} />
+        <Num label="光晕" v={c.halation ?? 0} min={0} max={100} base={0} on={(v) => set({ halation: v })} />
+        <Num label="光晕范围" v={c.halationSize ?? 40} min={0} max={100} base={40} on={(v) => set({ halationSize: v })} />
+        <p className="tip">颗粒每一格都不同，看得出来要播放。光晕是很亮的地方周围一圈红橙色的光，像 16mm 胶片。</p>
+      </Sec>
+
       <LocalForm ed={ed} id={ids[0]} c={c} set={set} paint={paint} />
 
       {!adjust && media && <Match ed={ed} p={p} media={media} ids={ids} c={c} paint={paint} />}
