@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shared } from './Stage'
-import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isAdjust, isMedia, isText, patchClip, setSpeed, styleOf, uid, type AdjustClip, type Beauty, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isAdjust, isMedia, isText, patchClip, setSpeed, styleOf, uid, type AdjustClip, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
 import { covered } from '../engine/safe'
 import { CHANNELS, EFFECTS, hasVoice, TIMBRES, type Channels, type Voice } from '../shared/voice'
 import { levelOf } from '../shared/level'
 import { api } from './api'
 import { resize, SIZES } from '../shared/lines'
+import { BeautyForm } from './Beauty'
 import { Icon } from './icons'
 import { keys, MAC, SHORTCUTS } from './keys'
 import { fixHl } from './Panels'
@@ -104,18 +105,6 @@ export function Inspector({ ed }: { ed: Editor }) {
 
 // ---------- film, image, sound ----------
 
-const FACE: [keyof Beauty, string, string, number][] = [
-  ['slim', '瘦脸', '往左是胖脸', -100],
-  ['eyes', '大眼', '往左是小眼', -100],
-  ['nose', '瘦鼻', '往左是宽鼻', -100],
-  ['chin', '下巴', '往左短，往右长', -100],
-  ['mouth', '嘴巴', '往左小，往右大', -100],
-  ['smooth', '磨皮', '', 0],
-  ['white', '美白', '', 0],
-]
-// the face controls go twice as far as they used to; this stays as natural as it was
-const NATURAL: Beauty = { slim: 14, eyes: 10, smooth: 40, white: 15 }
-
 function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Track; clip: MediaClip }[] }) {
   const c = list[0].clip
   const ids = list.map((x) => x.clip.id)
@@ -123,7 +112,6 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
   const picture = list.every((x) => x.track.kind === 'video')
   const sound = list.some((x) => p.assets[x.clip.asset]?.hasAudio || p.assets[x.clip.asset]?.kind === 'audio')
   const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
-  const face = (f: Beauty) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, beauty: { ...o.beauty, ...f } } : o)), `beauty${Object.keys(f)}-${ids[0]}`)
   const derived = useEd(ed, (s) => s.derived)
   // the player shows the playhead's moment: a change to a clip elsewhere cannot be seen
   const seen = useTime(ed, (t) => list.some(({ clip: x }) => t >= x.start && t < x.start + x.dur))
@@ -146,22 +134,8 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
           </div>
         </Sec>
       )],
-      picture && ['调色', <GradeForm ed={ed} p={p} ids={ids} color={c.color} />],
-      picture && ['美颜', (
-        <Sec title="美颜" right={<button className="mini" onClick={() => set({ beauty: undefined }, 'beauty')}>还原</button>}>
-          {!seen && (
-            <p className="warn">播放头不在这一段上，播放器看不到美颜的变化。<button className="mini" onClick={() => ed.seek(c.start + Math.min(c.dur / 2, 1))}>跳到这一段</button></p>
-          )}
-          <button className="wide" onClick={() => set({ beauty: NATURAL }, 'beauty')}>一键自然</button>
-          {FACE.map(([k, n, tip, min]) => <div key={k} title={tip}><Num label={n} v={c.beauty?.[k] ?? 0} min={min} max={100} base={0} on={(v) => face({ [k]: v })} /></div>)}
-          {same.length > list.length && (
-            <button className="wide" onClick={() => { ed.edit((x) => patchClip(x, same.map((o) => o.id), (o) => (isMedia(o) ? { ...o, beauty: c.beauty } : o))); ed.toast(`${same.length} 段都用这个美颜了`) }}>
-              套用到同一支影片的全部 {same.length} 段
-            </button>
-          )}
-          <p className="tip">只认得出一张脸，正面或稍微侧一点。在这台电脑里算，不会上传。</p>
-        </Sec>
-      )],
+      picture && ['调整', <GradeForm ed={ed} p={p} ids={ids} color={c.color} />],
+      picture && ['美颜', <BeautyForm ed={ed} p={p} list={list} />],
       sound && ['音频', <AudioPanel ed={ed} p={p} list={list} auto={auto} />],
       ['变速', (<>
       <Sec title="速度">

@@ -3,7 +3,7 @@
 // files, and the numbers for auto white balance and shot match. All plain functions,
 // so the same grade comes out in the preview and in the exported file.
 
-import type { Color, Curve, Wheel } from '../shared/model'
+import type { Color, ColorPart, Curve, HslColor, Wheel } from '../shared/model'
 
 const L = [0.2126, 0.7152, 0.0722] as const
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
@@ -73,29 +73,82 @@ export function loopAt(pts: Curve, x: number): number {
 }
 
 export const SIZE = 256
+/** rows in the curve table */
+export const ROWS = 3
 
-/** two rows of 256: the r, g, b curves (each after the master), and hue shift, saturation, lightness by hue */
+// ---------- eight colours ----------
+
+/** the eight colours of the HSL panel, where they sit on the colour circle (degrees) */
+export const HSL_COLORS: [HslColor, number, string][] = [
+  ['red', 0, '红色'],
+  ['orange', 30, '橙色'],
+  ['yellow', 60, '黄色'],
+  ['green', 120, '绿色'],
+  ['cyan', 180, '青色'],
+  ['blue', 240, '蓝色'],
+  ['purple', 270, '紫色'],
+  ['magenta', 300, '品红'],
+]
+export const hasHsl = (c: Color | undefined) => !!c?.hsl && Object.values(c.hsl).some((v) => v && (v.h || v.s || v.l))
+
+/** hue shift, saturation and lightness (-1..1) at a hue (0..1), between the two nearest of the eight */
+export function hslAt(c: Color, hue: number): [number, number, number] {
+  if (!c.hsl) return [0, 0, 0]
+  const d = (((hue % 1) + 1) % 1) * 360
+  for (let i = 0; i < HSL_COLORS.length; i++) {
+    const [a, at] = HSL_COLORS[i]
+    const [b, bt0] = HSL_COLORS[(i + 1) % HSL_COLORS.length]
+    const bt = bt0 <= at ? bt0 + 360 : bt0
+    const x = d < at ? d + 360 : d
+    if (x >= at && x <= bt) {
+      const t = (x - at) / (bt - at)
+      // smooth between the two, so no edge shows in a sky
+      const w = t * t * (3 - 2 * t)
+      const A = c.hsl[a] ?? {}
+      const B = c.hsl[b] ?? {}
+      const mix = (u = 0, v = 0) => ((1 - w) * u + w * v) / 100
+      return [mix(A.h, B.h), mix(A.s, B.s), mix(A.l, B.l)]
+    }
+  }
+  return [0, 0, 0]
+}
+
+/**
+ * Rows of 256: the r, g, b curves (each after the master); hue shift, saturation and lightness by hue
+ * (the hue curves and the eight colours together); saturation by lightness, saturation by saturation
+ * and lightness by saturation.
+ */
 export function curveTable(c: Color): Float32Array {
-  const out = new Float32Array(SIZE * 2 * 4)
+  const out = new Float32Array(SIZE * ROWS * 4)
   const m = c.curves?.m
   const ch = [c.curves?.r, c.curves?.g, c.curves?.b]
+  const h = c.hues ?? {}
+  const flat = (k: keyof NonNullable<Color['hues']>, x: number, loop: boolean) => (isFlat(h[k]) ? 0.5 : clamp(loop ? loopAt(h[k]!, x) : curveAt(h[k]!, x)))
   for (let i = 0; i < SIZE; i++) {
     const x = i / (SIZE - 1)
     const v = isStraight(m) ? x : clamp(curveAt(m!, x))
     for (let k = 0; k < 3; k++) out[i * 4 + k] = isStraight(ch[k]) ? v : clamp(curveAt(ch[k]!, v))
     out[i * 4 + 3] = 1
-    const h = i / SIZE
+    const hue = i / SIZE
+    const [dh, ds, dl] = hslAt(c, hue)
     const j = (SIZE + i) * 4
-    out[j] = isFlat(c.hues?.hue) ? 0.5 : clamp(loopAt(c.hues!.hue!, h))
-    out[j + 1] = isFlat(c.hues?.sat) ? 0.5 : clamp(loopAt(c.hues!.sat!, h))
-    out[j + 2] = isFlat(c.hues?.lum) ? 0.5 : clamp(loopAt(c.hues!.lum!, h))
+    // ±30° for the eight colours; saturation × 0..2; lightness × 0.5..1.5
+    out[j] = flat('hue', hue, true) + dh * (30 / 360) * 2
+    out[j + 1] = flat('sat', hue, true) * (1 + ds)
+    out[j + 2] = flat('lum', hue, true) + (dl * 0.5) / 1.2
     out[j + 3] = 1
+    const k2 = (SIZE * 2 + i) * 4
+    out[k2] = flat('lumSat', x, false)
+    out[k2 + 1] = flat('satSat', x, false)
+    out[k2 + 2] = flat('satLum', x, false)
+    out[k2 + 3] = 1
   }
   return out
 }
 
-export const hasCurves = (c: Color | undefined) => !!c && (['m', 'r', 'g', 'b'] as const).some((k) => !isStraight(c.curves?.[k])) || !!c && (['hue', 'sat', 'lum'] as const).some((k) => !isFlat(c.hues?.[k]))
-export const curveKey = (c: Color) => JSON.stringify([c.curves, c.hues])
+const HUE_KEYS = ['hue', 'sat', 'lum', 'lumSat', 'satSat', 'satLum'] as const
+export const hasCurves = (c: Color | undefined) => !!c && ((['m', 'r', 'g', 'b'] as const).some((k) => !isStraight(c.curves?.[k])) || HUE_KEYS.some((k) => !isFlat(c.hues?.[k])) || hasHsl(c))
+export const curveKey = (c: Color) => JSON.stringify([c.curves, c.hues, c.hsl])
 
 // ---------- colour wheels ----------
 
@@ -122,15 +175,54 @@ export function wheelVec(w: Wheel | undefined, luma: number, color: number): [nu
 }
 
 export const WHEELS = ['lift', 'gamma', 'gain', 'offset'] as const
-export const hasWheels = (c: Color | undefined) => !!c && WHEELS.some((k) => c[k] && (c[k]!.x || c[k]!.y || c[k]!.l))
+export const LOG_WHEELS = ['shadow', 'mid', 'high', 'offset'] as const
+const moved = (w: Wheel | undefined) => !!w && !!(w.x || w.y || w.l)
+export const hasWheels = (c: Color | undefined) => !!c && (c.wheelMix ?? 100) > 0 && WHEELS.some((k) => moved(c[k]))
+export const hasLog = (c: Color | undefined) => !!c?.log && (c.log.mix ?? 100) > 0 && LOG_WHEELS.some((k) => moved(c.log![k]))
+
+/** where each wheel's dot and ring push the channels: [luma, colour] per wheel, for the numbers shown under it */
+export const WHEEL_SCALE: Record<string, [number, number]> = { lift: [0.35, 0.3], gamma: [0.5, 0.35], gain: [0.8, 0.45], offset: [0.25, 0.15], shadow: [0.3, 0.3], mid: [0.25, 0.25], high: [0.35, 0.3], logOffset: [0.25, 0.15] }
+
+/** a wheel from the three numbers under it: the inverse of wheelVec */
+export function wheelFrom(v: [number, number, number], luma: number, color: number): Wheel {
+  const base = v[0] * L[0] + v[1] * L[1] + v[2] * L[2]
+  const d = v.map((x) => x - base)
+  const size = Math.hypot(d[0], d[1], d[2])
+  const l = Math.round(Math.max(-100, Math.min(100, (base / luma) * 100)))
+  if (size < 1e-5) return { x: 0, y: 0, l }
+  let best = { h: 0, r: 0, err: Infinity }
+  for (let i = 0; i < 720; i++) {
+    const h = i / 720
+    const c = hsv(h, 1, 1)
+    const y = c[0] * L[0] + c[1] * L[1] + c[2] * L[2]
+    const e = c.map((k) => (k - y) * color)
+    const n = e[0] * e[0] + e[1] * e[1] + e[2] * e[2]
+    const r = (e[0] * d[0] + e[1] * d[1] + e[2] * d[2]) / n
+    if (r <= 0) continue
+    const err = e.reduce((a, k, j) => a + (k * r - d[j]) ** 2, 0)
+    if (err < best.err) best = { h, r, err }
+  }
+  const r = Math.min(1, best.r) * 100
+  const a = best.h * 2 * Math.PI
+  return { x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r), l }
+}
 
 /** what the shader gets: lift adds to the dark end, gain multiplies, gamma bends the middle, offset moves all */
 export function wheels(c: Color) {
-  const lift = wheelVec(c.lift, 0.35, 0.3)
-  const gamma = wheelVec(c.gamma, 0.5, 0.35).map((v) => 1 / (1 + Math.max(-0.9, v))) as [number, number, number]
-  const gain = wheelVec(c.gain, 0.8, 0.45).map((v) => Math.max(0, 1 + v)) as [number, number, number]
-  const offset = wheelVec(c.offset, 0.25, 0.15)
+  const k = (c.wheelMix ?? 100) / 100
+  const v = (w: Wheel | undefined, s: [number, number]) => wheelVec(w, s[0], s[1]).map((x) => x * k) as [number, number, number]
+  const lift = v(c.lift, WHEEL_SCALE.lift)
+  const gamma = v(c.gamma, WHEEL_SCALE.gamma).map((x) => 1 / (1 + Math.max(-0.9, x))) as [number, number, number]
+  const gain = v(c.gain, WHEEL_SCALE.gain).map((x) => Math.max(0, 1 + x)) as [number, number, number]
+  const offset = v(c.offset, WHEEL_SCALE.offset)
   return { lift, gamma, gain, offset }
+}
+
+/** log wheels: added to each range of brightness, times their strength */
+export function logWheels(c: Color) {
+  const k = (c.log?.mix ?? 100) / 100
+  const v = (w: Wheel | undefined, s: [number, number]) => wheelVec(w, s[0], s[1]).map((x) => x * k) as [number, number, number]
+  return { shadow: v(c.log?.shadow, WHEEL_SCALE.shadow), mid: v(c.log?.mid, WHEEL_SCALE.mid), high: v(c.log?.high, WHEEL_SCALE.high), offset: v(c.log?.offset, WHEEL_SCALE.logOffset) }
 }
 
 // ---------- looks (3D tables) ----------
@@ -359,15 +451,30 @@ export function lutOf(c: Color | undefined, folder: string): { lut: Lut; key: st
 
 // ---------- the whole grade ----------
 
-export const BASIC = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'highlights', 'shadows', 'vignette'] as const
+export const BASIC = ['exposure', 'contrast', 'saturation', 'vibrance', 'temperature', 'tint', 'highlights', 'shadows', 'whites', 'blacks', 'lightsense', 'sharpen', 'clarity', 'fade', 'vignette'] as const
 /** what makes it look shot on film, 0..100 */
 export const FILM = ['grain', 'grainSize', 'halation', 'halationSize'] as const
 
+/** the grade without the parts switched off in the panel */
+export function active(c: Color | undefined): Color | undefined {
+  if (!c?.off?.length) return c
+  const o: Color = { ...c }
+  const off = new Set<ColorPart>(c.off)
+  if (off.has('basic')) for (const k of [...BASIC, 'grain', 'halation'] as const) delete o[k]
+  if (off.has('hsl')) delete o.hsl
+  if (off.has('curves')) delete o.curves
+  if (off.has('hues')) delete o.hues
+  if (off.has('wheels')) for (const k of WHEELS) delete o[k]
+  if (off.has('log')) delete o.log
+  return o
+}
+
 /** something in the grade changes the picture */
-export function graded(c: Color | undefined): boolean {
+export function graded(color: Color | undefined): boolean {
+  const c = active(color)
   if (!c) return false
   if (BASIC.some((k) => c[k]) || c.grain || c.halation) return true
-  if (hasWheels(c) || hasCurves(c) || (c.lut && (c.lut.look || c.lut.file) && (c.lut.mix ?? 100) > 0) || c.match) return true
+  if (hasWheels(c) || hasLog(c) || hasCurves(c) || (c.lut && (c.lut.look || c.lut.file) && (c.lut.mix ?? 100) > 0) || c.match) return true
   return !!c.local && (c.local.key || c.local.shape) !== undefined && LOCAL.some((k) => c.local![k])
 }
 export const LOCAL = ['exposure', 'contrast', 'saturation', 'temperature', 'tint', 'hue'] as const

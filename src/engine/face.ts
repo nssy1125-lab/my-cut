@@ -2,7 +2,7 @@
 // skin is. It is worked out from that one frame, so a moment looks the same while
 // playing, after a jump and in the finished film.
 
-import type { Beauty } from '../shared/model'
+import type { Beauty, BeautyPart } from '../shared/model'
 import type { Found, Say } from './face.worker'
 import Finder from './face.worker?worker'
 
@@ -21,9 +21,13 @@ export interface Face {
   nose: [number, number]
   mouth: [number, number]
   mouthW: number
+  /** middle of each eyebrow */
+  brows: [number, number, number, number]
+  /** top of the forehead, where the hair starts */
+  top: [number, number]
   /** colour of the cheeks, 0..1 */
   skin: [number, number, number]
-  /** red = the skin of the face, green = ears and neck too; and the part of the source it covers (x, y, w, h) */
+  /** red = the skin of the face, green = ears and neck too, blue = the lips; and the part of the source it covers (x, y, w, h) */
   mask: OffscreenCanvas
   box: [number, number, number, number]
   key: string
@@ -31,8 +35,26 @@ export interface Face {
   fade: number
 }
 
-export const BEAUTY = ['slim', 'chin', 'eyes', 'nose', 'mouth', 'smooth', 'white'] as const
-export const pretty = (b?: Beauty) => !!b && BEAUTY.some((k) => b[k])
+/** what the parts switched off in the panel leave */
+export function beautyOn(b: Beauty | undefined): Beauty | undefined {
+  if (!b?.off?.length) return b
+  const o: Beauty = { ...b }
+  for (const part of b.off) for (const k of BEAUTY_PARTS[part]) delete o[k]
+  return o
+}
+export const BEAUTY_PARTS: Record<BeautyPart, (keyof Beauty)[]> = {
+  skin: ['smooth', 'white', 'even', 'plump', 'spots', 'lines', 'circles', 'clear'],
+  tone: ['tone', 'toneMix'],
+  shape: ['fluent', 'small', 'slim', 'narrow', 'jawline', 'jawbone', 'cheekbone', 'short', 'vface', 'chin', 'lower', 'middle', 'upper', 'hairline'],
+  features: ['eyes', 'bright', 'eyeDist', 'eyeCorner', 'eyeHeight', 'eyeTilt', 'nose', 'noseWing', 'noseTip', 'noseLength', 'mouth', 'mouthHeight', 'smile', 'browHeight', 'browDist', 'browTilt'],
+  makeup: ['suit', 'lip', 'lipMix', 'blush', 'blushMix', 'contour', 'contourMix', 'highlight'],
+}
+export const BEAUTY = Object.values(BEAUTY_PARTS).flat()
+/** something in it changes the face */
+export const pretty = (b?: Beauty) => {
+  const o = beautyOn(b)
+  return !!o && BEAUTY.some((k) => !k.endsWith('Mix') && k !== 'suit' && !!o[k])
+}
 
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 const HOLES: [number[], number][] = [
@@ -42,6 +64,8 @@ const HOLES: [number[], number][] = [
   [[300, 293, 334, 296, 336, 285, 295, 282, 283, 276], 1.25],
   [[61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146], 1.12],
 ]
+const LIPS = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146]
+const INSIDE = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]
 const MASK = 256
 
 export interface Point {
@@ -106,6 +130,22 @@ export function shape({ pts, skin }: { pts: Point[]; skin: Face['skin'] }, aspec
   g.fill()
   draw(OVAL, 0.97, '#ff0', 5)
   for (const [ids, grow] of HOLES) draw(ids, grow, '#000', 2.2)
+  // the lips, on their own: blue, added to what is there
+  const lips = new OffscreenCanvas(MASK, MASK)
+  const lg = lips.getContext('2d')!
+  const shapeOn = (ids: number[], color: string, blur: number) => {
+    lg.filter = `blur(${blur}px)`
+    lg.fillStyle = color
+    lg.beginPath()
+    for (const i of ids) lg.lineTo(((pts[i].x - box[0]) / box[2]) * MASK, ((pts[i].y - box[1]) / box[3]) * MASK)
+    lg.fill()
+  }
+  shapeOn(LIPS, '#00f', 1.6)
+  shapeOn(INSIDE, '#000', 1.2)
+  g.filter = 'none'
+  g.globalCompositeOperation = 'lighter'
+  g.drawImage(lips, 0, 0)
+  g.globalCompositeOperation = 'source-over'
 
   return {
     mid: back(mid),
@@ -117,11 +157,58 @@ export function shape({ pts, skin }: { pts: Point[]; skin: Face['skin'] }, aspec
     nose: back(avg(1, 98, 327)),
     mouth: back(avg(61, 291, 0, 17)),
     mouthW: len(sub(P(61), P(291))) / 2,
+    brows: [...back(avg(70, 63, 105, 66, 107)), ...back(avg(300, 293, 334, 296, 336))],
+    top: back(top),
     skin,
     mask,
     box,
     key,
     fade: 1,
+  }
+}
+
+/** #rrggbb as 0..1 */
+export function rgbOf(hex: string | undefined): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '')
+  if (!m) return [1, 1, 1]
+  const n = parseInt(m[1], 16)
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
+}
+
+/** what the shader is given, each -1..1 times how sure the face is */
+export function faceNumbers(b: Beauty, fade: number) {
+  const at = (v: number | undefined) => ((v ?? 0) / 100) * fade
+  const mix = (c: string | undefined, m: number | undefined, def = 60) => (c ? at(m ?? def) : 0)
+  // 流畅脸 is a bit of slimmer, V and the jaw line together
+  const fl = at(b.fluent)
+  const q = (a: number, b_: number, c: number, d: number): [number, number, number, number] => [a, b_, c, d]
+  const sA = q(at(b.even), at(b.spots), at(b.lines), at(b.circles))
+  const sB = q(at(b.plump), at(b.clear), mix(b.tone, b.toneMix, 50), at(b.bright))
+  const smoothing = at(b.smooth)
+  const white = at(b.white)
+  const mk = q(mix(b.lip, b.lipMix), mix(b.blush, b.blushMix), mix(b.contour, b.contourMix), at(b.highlight))
+  return {
+    slim: at(b.slim) + fl * 0.45,
+    chin: at(b.chin),
+    eyes: at(b.eyes),
+    nose: at(b.nose),
+    mouth: at(b.mouth),
+    smoothing,
+    white,
+    fA: q(at(b.small), at(b.narrow), at(b.cheekbone), at(b.jawbone)),
+    fB: q(at(b.jawline) + fl * 0.3, at(b.vface) + fl * 0.4, at(b.short), at(b.lower)),
+    fC: q(at(b.middle), at(b.upper), at(b.hairline), 0),
+    fE: q(at(b.eyeDist), at(b.eyeHeight), at(b.eyeCorner), at(b.eyeTilt)),
+    fN: q(at(b.noseWing), at(b.noseTip), at(b.noseLength), at(b.mouthHeight)),
+    fM: q(at(b.smile), at(b.browHeight), at(b.browDist), at(b.browTilt)),
+    sA,
+    sB,
+    mk,
+    toneC: rgbOf(b.tone),
+    lipC: rgbOf(b.lip),
+    blushC: rgbOf(b.blush),
+    contourC: rgbOf(b.contour),
+    skinOn: smoothing > 0 || white > 0 || [...sA, ...sB, ...mk].some((x) => x !== 0),
   }
 }
 
@@ -228,7 +315,7 @@ export function faceOf(key: string): Face | null {
   if (!a) return null
   if (b && before < 0.4) {
     const k = before / (before + after)
-    return { ...a, mid: mix(a.mid, b.mid, k), right: mix(a.right, b.right, k), up: mix(a.up, b.up, k), size: mix(a.size, b.size, k), eyes: mix(a.eyes, b.eyes, k), eye: a.eye + (b.eye - a.eye) * k, nose: mix(a.nose, b.nose, k), mouth: mix(a.mouth, b.mouth, k), mouthW: a.mouthW + (b.mouthW - a.mouthW) * k, skin: mix(a.skin, b.skin, k), box: mix(a.box, b.box, k) }
+    return { ...a, mid: mix(a.mid, b.mid, k), right: mix(a.right, b.right, k), up: mix(a.up, b.up, k), size: mix(a.size, b.size, k), eyes: mix(a.eyes, b.eyes, k), eye: a.eye + (b.eye - a.eye) * k, nose: mix(a.nose, b.nose, k), mouth: mix(a.mouth, b.mouth, k), mouthW: a.mouthW + (b.mouthW - a.mouthW) * k, brows: mix(a.brows, b.brows, k), top: mix(a.top, b.top, k), skin: mix(a.skin, b.skin, k), box: mix(a.box, b.box, k) }
   }
   // looked and not there (turned away, a hand): the same for a moment, then less and less
   const fade = had === null ? Math.min(1, (0.4 - before) / 0.3) : 1

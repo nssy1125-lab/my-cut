@@ -30,15 +30,28 @@ export interface Asset {
 }
 
 export interface Color {
-  /** all -100..100, 0 = untouched */
+  /** all -100..100, 0 = untouched; exposure is 亮度 in the panel */
   exposure?: number
   contrast?: number
   saturation?: number
+  /** 自然饱和度: the dull colours more than the strong ones */
+  vibrance?: number
   temperature?: number
   tint?: number
   highlights?: number
   shadows?: number
+  /** the white and black ends */
+  whites?: number
+  blacks?: number
+  /** 光感: brighter or darker overall, the highlights kept */
+  lightsense?: number
   /** 0..100 */
+  sharpen?: number
+  /** 清晰: local contrast in the middle tones */
+  clarity?: number
+  /** 褪色: lifted blacks and less contrast, as old film */
+  fade?: number
+  /** -100..100: negative brightens the edges */
   vignette?: number
   /** film grain 0..100, and how coarse it is (0 = fine, 100 = 16mm-coarse; 35 when not set) */
   grain?: number
@@ -46,15 +59,26 @@ export interface Color {
   /** a red-orange glow around very bright parts, as film has; and how far it reaches (40 when not set) */
   halation?: number
   halationSize?: number
+  /** eight colours on their own, -100..100 each: h moves the hue, s the saturation, l the lightness */
+  hsl?: Partial<Record<HslColor, { h?: number; s?: number; l?: number }>>
   /** colour wheels, as in DaVinci: shadows, midtones, highlights, everything */
   lift?: Wheel
   gamma?: Wheel
   gain?: Wheel
   offset?: Wheel
+  /** how much of the wheels, 0..100 (100 when not set) */
+  wheelMix?: number
+  /** log wheels: colour pushed into the dark, middle and bright ranges only */
+  log?: { shadow?: Wheel; mid?: Wheel; high?: Wheel; offset?: Wheel; mix?: number }
   /** points 0..1 from the dark end to the light end; m = all three channels */
   curves?: { m?: Curve; r?: Curve; g?: Curve; b?: Curve }
-  /** around the colour circle: x = hue 0..1, y 0.5 = untouched */
-  hues?: { hue?: Curve; sat?: Curve; lum?: Curve }
+  /**
+   * hue: around the colour circle, x = hue 0..1 (red at 0); lumSat: x = lightness;
+   * satSat, satLum: x = saturation. y 0.5 = untouched.
+   */
+  hues?: { hue?: Curve; sat?: Curve; lum?: Curve; lumSat?: Curve; satSat?: Curve; satLum?: Curve }
+  /** parts switched off in the panel; kept, but not used */
+  off?: ColorPart[]
   /** a look: one of the built-in ones, or a .cube file in .cut/luts */
   lut?: { look?: string; file?: string; mix?: number }
   /** one part of the picture only: a colour picked out of it, a shape, or both */
@@ -62,6 +86,9 @@ export interface Color {
   /** to look like another clip: each channel × gain + add, before everything else */
   match?: { gain: [number, number, number]; add: [number, number, number] }
 }
+
+export type HslColor = 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'magenta'
+export type ColorPart = 'basic' | 'hsl' | 'curves' | 'hues' | 'wheels' | 'log'
 
 /** x, y: where the dot is in the wheel, -100..100 (right = red, up = yellow-green); l: the ring, darker or lighter */
 export interface Wheel {
@@ -90,23 +117,90 @@ export interface Local {
   hue?: number
 }
 
-/** what is done to the face in a picture; 0 = untouched */
+/** what is done to the face in a picture; 0 = untouched. Most go 0..100; the ones that go both ways -100..100 */
 export interface Beauty {
+  // skin, 0..100
+  smooth?: number
+  white?: number
+  /** one even colour: less red and blotchy */
+  even?: number
+  /** fuller, lit cheeks and forehead */
+  plump?: number
+  spots?: number
+  /** the lines from the nose to the corners of the mouth */
+  lines?: number
+  /** dark circles under the eyes */
+  circles?: number
+  /** sharper detail in the face */
+  clear?: number
+  /** the skin coloured like this (#rrggbb), this much (0..100, 50 if not set) */
+  tone?: string
+  toneMix?: number
+  // the shape of the face
+  fluent?: number
+  small?: number
   /** -100 fuller .. 100 slimmer */
   slim?: number
+  /** -100 wider .. 100 narrower */
+  narrow?: number
+  jawline?: number
+  jawbone?: number
+  cheekbone?: number
+  short?: number
+  vface?: number
   /** -100 shorter .. 100 longer */
   chin?: number
+  /** -100 shorter .. 100 longer: nose to chin, brows to nose, forehead */
+  lower?: number
+  middle?: number
+  upper?: number
+  /** -100 higher .. 100 lower */
+  hairline?: number
+  // eyes, nose, mouth, brows
   /** -100 smaller .. 100 larger */
   eyes?: number
+  bright?: number
+  /** -100 closer .. 100 further apart */
+  eyeDist?: number
+  eyeCorner?: number
+  /** -100 lower .. 100 higher */
+  eyeHeight?: number
+  /** -100 .. 100: the outer corners down or up */
+  eyeTilt?: number
   /** -100 wider .. 100 slimmer */
   nose?: number
+  /** -100 wider .. 100 slimmer: the wings only */
+  noseWing?: number
+  /** -100 smaller .. 100 larger */
+  noseTip?: number
+  /** -100 shorter .. 100 longer */
+  noseLength?: number
   /** -100 smaller .. 100 larger */
   mouth?: number
-  /** 0..100 */
-  smooth?: number
-  /** 0..100 */
-  white?: number
+  /** -100 lower .. 100 higher */
+  mouthHeight?: number
+  smile?: number
+  /** -100 lower .. 100 higher */
+  browHeight?: number
+  /** -100 closer .. 100 further apart */
+  browDist?: number
+  /** -100 .. 100: the outer ends down or up */
+  browTilt?: number
+  // make-up: a colour (#rrggbb) and how much (0..100, 60 if not set)
+  /** the set the colours came from */
+  suit?: string
+  lip?: string
+  lipMix?: number
+  blush?: string
+  blushMix?: number
+  contour?: string
+  contourMix?: number
+  /** light on the nose, cheekbones, forehead and chin, 0..100 */
+  highlight?: number
+  /** parts switched off in the panel; kept so they can be switched on again */
+  off?: BeautyPart[]
 }
+export type BeautyPart = 'skin' | 'tone' | 'shape' | 'features' | 'makeup'
 
 export interface MediaClip {
   id: string

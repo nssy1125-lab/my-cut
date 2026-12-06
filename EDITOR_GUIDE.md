@@ -127,24 +127,46 @@ export default (p, m, ctx) => {
 | `backdrop` | `contain` 时后面垫什么：`blur`、`black`、`none` |
 | `zoomTo` | 到结尾时慢慢放大到几倍，例如 1.05 |
 | `color` | 调色，见下面「调色」 |
-| `beauty` | 脸：`slim` 瘦脸（负数胖脸）、`eyes` 大眼（负数小眼）、`nose` 瘦鼻、`chin` 下巴长短、`mouth` 嘴巴大小（都是 −100 到 100）、`smooth` 磨皮、`white` 美白（0–100）。自然一点：`{ "slim": 25, "eyes": 15, "smooth": 40, "white": 15 }`。同一个人的每一段都要一样；他没说要就不要加 |
+| `beauty` | 脸，见下面「美颜」。同一个人的每一段都要一样；他没说要就不要加 |
 
 **调色** `color`（画面片段和调节图层都有，全部可以不写）
 
 | 属性 | 意思 |
 | --- | --- |
-| `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows` | −100 到 100 |
-| `vignette` | 暗角 0–100 |
+| `exposure`（亮度）`contrast` `saturation` `vibrance`（自然饱和度）`temperature` `tint` `highlights` `shadows` `whites` `blacks` `lightsense`（光感） | −100 到 100 |
+| `sharpen` `clarity` `fade` | 锐化、清晰、褪色 0–100 |
+| `vignette` | 暗角 −100 到 100（负数是白边） |
 | `grain` `grainSize` | 胶片颗粒 0–100，和颗粒粗细（0 细，100 像 16mm；不写是 35） |
 | `halation` `halationSize` | 光晕：很亮的地方周围一圈红橙色的光，0–100，和它散开多远（不写是 40） |
-| `lift` `gamma` `gain` `offset` | 色轮：暗部、中间调、亮部、整体。`{ "x": 30, "y": -10, "l": 5 }`：`x` `y` 是圆点位置（−100 到 100，右边红、上面黄绿、左边青、下面蓝紫），`l` 是明暗 |
+| `hsl` | 八种颜色各自调：`{ "orange": { "h": 0, "s": -20, "l": 15 } }`，颜色是 `red` `orange` `yellow` `green` `cyan` `blue` `purple` `magenta`，`h` 色相（±30°）`s` 饱和度 `l` 亮度，都是 −100 到 100 |
+| `lift` `gamma` `gain` `offset` | 一级色轮：暗部、中灰、亮部、偏移。`{ "x": 30, "y": -10, "l": 5 }`：`x` `y` 是圆点位置（−100 到 100，右边红、上面黄绿、左边青、下面蓝紫），`l` 是明暗 |
+| `wheelMix` | 一级色轮的强度 0–100（不写是 100） |
+| `log` | log 色轮：`{ "shadow": 轮, "mid": 轮, "high": 轮, "offset": 轮, "mix": 100 }`，轮的写法同上 |
 | `curves` | `{ "m": [[0,0],[0.25,0.2],[0.75,0.8],[1,1]] }`，点是 0–1，`m` 亮度，`r` `g` `b` 单色 |
-| `hues` | 色相曲线 `hue` `sat` `lum`：`[[色相 0–1, 值 0–1]]`，0.5 是不变，例如 `{ "sat": [[0.6, 0.8]] }` 天空更蓝 |
+| `hues` | 色相饱和度曲线：`hue` `sat` `lum`（横轴是色相）、`lumSat`（横轴亮度，调饱和度）、`satSat`（横轴饱和度，调饱和度）、`satLum`（横轴饱和度，调亮度）。`[[x 0–1, 值 0–1]]`，0.5 是不变，例如 `{ "sat": [[0.6, 0.8]] }` 天空更蓝 |
+| `off` | 面板上关掉的部分（`basic` `hsl` `curves` `hues` `wheels` `log`），值留着、不起作用 |
 | `lut` | `{ "look": "teal-orange", "mix": 80 }`；内建的有 `teal-orange` `film` `fade` `mono` `cool` `warm` `kodak` `cyber` `vivid` `moody`。或 `{ "file": "xxx.cube" }`，档案在项目的 `.cut/luts/` |
 | `local` | 只调一部分：`key`（`hue` 0–360、`width`、`sat` `lum` 范围 0–100、`soft`）和／或 `shape`（`kind` `circle` 或 `rect`，`x` `y` 中心、`w` `h` 半宽半高，都是画面的 0–1，`soft` `rot`），`invert` 反选，再写 `exposure` `contrast` `saturation` `temperature` `tint` `hue` |
 | `match` | 镜头匹配算出来的 `{ "gain": [r,g,b], "add": [r,g,b] }`，不要自己写 |
 
 10-bit 的素材（Apple Log 等）：预览档是 10-bit HEVC，出片时从原片重新读，调得很重也不会有色块。
+
+**美颜** `beauty`（只认得出一张脸；全部可以不写，0 是不动）
+
+| 属性 | 意思 |
+| --- | --- |
+| `smooth` `white` `even` `plump` `spots` `lines` `circles` `clear` | 皮肤：磨皮、美白、匀肤、丰盈、祛斑祛痘、祛法令纹、祛黑眼圈、清晰，0–100 |
+| `tone` `toneMix` | 肤色：`"#d9976a"` 这样的颜色，和程度 0–100（不写是 50） |
+| `fluent` `small` `slim` `jawline` `jawbone` `cheekbone` `short` `vface` | 脸型：流畅脸、小脸、瘦脸、下颌线、下颌骨、颧骨、短脸、V脸，0–100 |
+| `narrow` `chin` `lower` `middle` `upper` `hairline` | 窄脸、下巴长短、下庭、中庭、上庭、发际线，−100 到 100 |
+| `eyes` `bright` `eyeCorner` | 大眼、亮眼、开眼角 0–100；`eyeDist` 眼距、`eyeHeight` 眼高低、`eyeTilt` 眼倾斜 −100 到 100 |
+| `nose` `noseWing` `noseTip` `noseLength` | 瘦鼻 0–100；鼻翼、鼻头、鼻子长短 −100 到 100 |
+| `mouth` `mouthHeight` `smile` | 嘴巴大小、嘴高低 −100 到 100；微笑 0–100 |
+| `browHeight` `browDist` `browTilt` | 眉高低、眉距、眉毛倾斜，−100 到 100 |
+| `lip` `blush` `contour` + `lipMix` `blushMix` `contourMix` | 口红、腮红、修容的颜色（`"#a8141e"`）和程度（不写是 60）；`highlight` 高光 0–100；`suit` 是套装的名字 |
+| `off` | 面板上关掉的部分（`skin` `tone` `shape` `features` `makeup`） |
+
+自然一点：`{ "slim": 25, "eyes": 15, "smooth": 40, "white": 15 }`。
 
 **调节图层** `type: "adjust"`：放在主轨道以外的画面轨道（例如「特效」），在它这段时间里调它下面所有画面的颜色，字幕在它上面就不会被调。属性：`start` `dur` `color` `opacity`（强度 0–1）`fadeIn` `fadeOut` `name`。
 

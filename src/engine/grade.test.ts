@@ -119,3 +119,29 @@ test('what counts as graded', () => {
   expect(graded({ curves: { m: [[0, 0], [1, 1]] } })).toBe(false)
   expect(graded({ hues: { sat: [[0.3, 0.8]] } })).toBe(true)
 })
+
+test('the eight colours blend between neighbours', async () => {
+  const { hslAt } = await import('./grade')
+  const c = { hsl: { red: { s: 100 }, orange: { s: 0 } } }
+  expect(hslAt(c, 0)[1]).toBeCloseTo(1, 5)
+  expect(hslAt(c, 15 / 360)[1]).toBeCloseTo(0.5, 5)
+  expect(hslAt(c, 30 / 360)[1]).toBeCloseTo(0, 5)
+  expect(hslAt(c, 330 / 360)[1]).toBeCloseTo(0.5, 5)
+})
+
+test('a wheel comes back from its three numbers', async () => {
+  const { wheelFrom } = await import('./grade')
+  for (const w of [{ x: 40, y: -30, l: 20 }, { x: -70, y: 10, l: 0 }, { x: 0, y: 0, l: -50 }]) {
+    const back = wheelFrom(wheelVec(w, 0.35, 0.3), 0.35, 0.3)
+    expect(Math.abs((back.x ?? 0) - w.x)).toBeLessThanOrEqual(2)
+    expect(Math.abs((back.y ?? 0) - w.y)).toBeLessThanOrEqual(2)
+    expect(back.l).toBe(w.l)
+  }
+})
+
+test('the curve table has three rows, flat where nothing is set', () => {
+  const t = curveTable({})
+  expect(t.length).toBe(SIZE * 3 * 4)
+  expect(t[(SIZE * 2 + 10) * 4]).toBeCloseTo(0.5, 5)
+  expect(t[(SIZE + 10) * 4 + 1]).toBeCloseTo(0.5, 5)
+})
