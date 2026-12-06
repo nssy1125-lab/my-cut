@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shared } from './Stage'
-import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isMedia, isText, patchClip, setSpeed, styleOf, uid, type Beauty, type Color, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
+import { allStyles, CAPTION_STYLE, detachAudio, duration, findClip, isAdjust, isMedia, isText, patchClip, setSpeed, styleOf, uid, type AdjustClip, type Beauty, type MediaClip, type Project, type TextClip, type TextStyle, type Track } from '../shared/model'
 import { covered } from '../engine/safe'
 import { CHANNELS, EFFECTS, hasVoice, TIMBRES, type Channels, type Voice } from '../shared/voice'
 import { levelOf } from '../shared/level'
@@ -12,8 +12,9 @@ import { fixHl } from './Panels'
 import { styleName, useEd, useTime, type Editor } from './store'
 import { focusIn } from './windows'
 import { stamp, timecode } from './Timeline'
+import { AdjustForm, GradeForm } from './Grade'
 
-function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label: string; v: number; min: number; max: number; step?: number; unit?: string; base?: number; on: (v: number) => void; log?: boolean }) {
+export function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label: string; v: number; min: number; max: number; step?: number; unit?: string; base?: number; on: (v: number) => void; log?: boolean }) {
   const [typed, setTyped] = useState<string | null>(null)
   const digits = step >= 1 ? 0 : step >= 0.1 ? 1 : 2
   const done = () => {
@@ -34,7 +35,7 @@ function Num({ label, v, min, max, step = 1, unit = '', base, on, log }: { label
     </div>
   )
 }
-function Sec({ title, children, right, shut }: { title: string; children: ReactNode; right?: ReactNode; shut?: boolean }) {
+export function Sec({ title, children, right, shut }: { title: string; children: ReactNode; right?: ReactNode; shut?: boolean }) {
   const [open, setOpen] = useState(!shut)
   return (
     <section className="sec">
@@ -46,7 +47,7 @@ function Sec({ title, children, right, shut }: { title: string; children: ReactN
     </section>
   )
 }
-function Pick<T extends string>({ v, all, on }: { v: T; all: [T, string][]; on: (v: T) => void }) {
+export function Pick<T extends string>({ v, all, on }: { v: T; all: [T, string][]; on: (v: T) => void }) {
   return <div className="pick">{all.map(([id, n]) => <button key={id} className={v === id ? 'on' : ''} onClick={() => on(id)}>{n}</button>)}</div>
 }
 function Hue({ label, v, on }: { label: string; v: string; on: (v: string) => void }) {
@@ -89,20 +90,19 @@ export function Inspector({ ed }: { ed: Editor }) {
   if (!found.length) return <aside className="inspector"><FilmSettings ed={ed} p={p} /></aside>
   const media = found.filter((x) => isMedia(x.clip))
   const text = found.filter((x) => isText(x.clip))
+  const adjust = found.filter((x) => isAdjust(x.clip))
   const locked = found.some((x) => x.track.locked)
   return (
     <aside className="inspector">
       {locked && <p className="warn">这条轨道锁定了，先解锁才能改。</p>}
       <fieldset disabled={locked}>
-        {media.length === found.length ? <MediaForm ed={ed} p={p} list={media as { track: Track; clip: MediaClip }[]} /> : text.length === found.length ? <TextForm ed={ed} p={p} list={text.map((x) => x.clip as TextClip)} /> : <p className="tip">选了 {found.length} 段（有画面也有文字）。可以一起移动、复制或删除。</p>}
+        {adjust.length === found.length ? <AdjustForm ed={ed} p={p} list={adjust.map((x) => x.clip as AdjustClip)} /> : media.length === found.length ? <MediaForm ed={ed} p={p} list={media as { track: Track; clip: MediaClip }[]} /> : text.length === found.length ? <TextForm ed={ed} p={p} list={text.map((x) => x.clip as TextClip)} /> : <p className="tip">选了 {found.length} 段（有画面也有文字）。可以一起移动、复制或删除。</p>}
       </fieldset>
     </aside>
   )
 }
 
 // ---------- film, image, sound ----------
-
-const TONES: [keyof Color, string][] = [['exposure', '曝光'], ['contrast', '对比'], ['saturation', '饱和度'], ['temperature', '色温'], ['tint', '色调'], ['highlights', '高光'], ['shadows', '阴影'], ['vignette', '暗角']]
 
 const FACE: [keyof Beauty, string, string, number][] = [
   ['slim', '瘦脸', '往左是胖脸', -100],
@@ -123,7 +123,6 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
   const picture = list.every((x) => x.track.kind === 'video')
   const sound = list.some((x) => p.assets[x.clip.asset]?.hasAudio || p.assets[x.clip.asset]?.kind === 'audio')
   const set = (f: Partial<MediaClip>, k = Object.keys(f).join()) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, ...f } : o)), `${k}-${ids[0]}`)
-  const tone = (f: Color) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, color: { ...o.color, ...f } } : o)), `color${Object.keys(f)}-${ids[0]}`)
   const face = (f: Beauty) => ed.edit((x) => patchClip(x, ids, (o) => (isMedia(o) ? { ...o, beauty: { ...o.beauty, ...f } } : o)), `beauty${Object.keys(f)}-${ids[0]}`)
   const derived = useEd(ed, (s) => s.derived)
   // the player shows the playhead's moment: a change to a clip elsewhere cannot be seen
@@ -147,16 +146,7 @@ function MediaForm({ ed, p, list }: { ed: Editor; p: Project; list: { track: Tra
           </div>
         </Sec>
       )],
-      picture && ['调节', (
-        <Sec title="调色" right={<button className="mini" onClick={() => set({ color: undefined }, 'color')}>还原</button>}>
-          {TONES.map(([k, n]) => <Num key={k} label={n} v={c.color?.[k] ?? 0} min={k === 'vignette' ? 0 : -100} max={100} base={0} on={(v) => tone({ [k]: v })} />)}
-          {same.length > list.length && (
-            <button className="wide" onClick={() => { ed.edit((x) => patchClip(x, same.map((o) => o.id), (o) => (isMedia(o) ? { ...o, color: c.color } : o))); ed.toast(`${same.length} 段都用这个颜色了`) }}>
-              套用到同一支影片的全部 {same.length} 段
-            </button>
-          )}
-        </Sec>
-      )],
+      picture && ['调色', <GradeForm ed={ed} p={p} ids={ids} color={c.color} />],
       picture && ['美颜', (
         <Sec title="美颜" right={<button className="mini" onClick={() => set({ beauty: undefined }, 'beauty')}>还原</button>}>
           {!seen && (

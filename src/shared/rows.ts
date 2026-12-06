@@ -3,7 +3,7 @@
 // put where there is no room, or between two rows, gets a row of its own.
 
 import { LOOK, lookOf, type Look } from './look'
-import { accepts, end, findClip, insert, isText, move, remove, uid, type Clip, type Project, type Track } from './model'
+import { accepts, end, findClip, insert, isMedia, isText, move, remove, uid, type Clip, type Project, type Track } from './model'
 
 /** front picture on top, sound under the main picture */
 export const rows = (p: Project): Track[] => [...p.tracks.filter((t) => t.kind !== 'audio').reverse(), ...p.tracks.filter((t) => t.kind === 'audio')]
@@ -13,7 +13,7 @@ export const shownRows = (p: Project, also?: ReadonlySet<string>): Track[] => ro
 /** on a row, or in front of a row (`null` = after the last one of its kind) */
 export type Spot = { on: string } | { before: string | null }
 
-export const isSound = (p: Project, c: Clip, from?: Track) => from?.kind === 'audio' || (!isText(c) && p.assets[c.asset]?.kind === 'audio')
+export const isSound = (p: Project, c: Clip, from?: Track) => from?.kind === 'audio' || (isMedia(c) && p.assets[c.asset]?.kind === 'audio')
 const free = (t: Track, c: Clip) => t.clips.every((o) => o.id === c.id || c.start + c.dur <= o.start + 1e-4 || c.start >= end(o) - 1e-4)
 
 /** a new row in front of `before`; an empty track of the same kind is used again */

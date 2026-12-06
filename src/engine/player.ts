@@ -3,13 +3,14 @@
 
 import type { VideoSample } from 'mediabunny'
 import type { Derived } from '../server/media'
-import { duration, frame, isMedia, speedOf, styleOf, isText, type MediaClip, type Project } from '../shared/model'
+import { duration, frame, isAdjust, isMedia, speedOf, styleOf, isText, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule } from './audio'
 import { baked, bakeKey, type Baked } from '../shared/voice'
 import { forgetTexts, layers, visible, type Picture } from './compose'
 import { faceOf, findFace, loadFinder, pretty } from './face'
 import { Reader, sinkFor, sourceTime } from './frames'
-import { Compositor } from './gl'
+import { Compositor, type View } from './gl'
+import { loadLut } from './grade'
 import { loadFont } from './text'
 
 export const fileUrl = (folder: string, f: string) => `/api/file?p=${encodeURIComponent(folder)}&f=${encodeURIComponent(f)}`
@@ -75,9 +76,11 @@ export class Media {
         if (isText(c)) {
           const s = styleOf(p, c)
           jobs.push(loadFont(s.font), loadFont(s.subFont))
-        } else if (p.assets[c.asset]?.kind === 'image') jobs.push(this.image(c.asset))
+        } else if (isMedia(c) && p.assets[c.asset]?.kind === 'image') jobs.push(this.image(c.asset))
         if (isMedia(c) && pretty(c.beauty)) jobs.push(loadFinder())
         if (isMedia(c) && this.derived[c.asset]?.audio) jobs.push(this.loadSound(c.asset, speedOf(c), baked(c.voice)))
+        const lut = (isMedia(c) || isAdjust(c)) && c.color?.lut?.file
+        if (lut) jobs.push(loadLut(this.folder, lut))
       }
     await Promise.all(jobs)
   }
@@ -152,6 +155,7 @@ export class Player {
     p: Project,
   ) {
     this.gl = new Compositor(canvas)
+    this.gl.folder = folder
     this.win = canvas.ownerDocument.defaultView ?? window
     this.media = new Media(folder, this.ctx)
     // the file gets a limiter; here loud peaks are only rounded off
@@ -249,6 +253,46 @@ export class Player {
     }
   }
 
+  /** how the preview is looked at: before/after, the local selection */
+  private view: View = {}
+  setView(v: View) {
+    this.view = v
+    this.gl.again(v)
+  }
+  get canvas() {
+    return this.gl.canvas
+  }
+  /** the colour at (x, y) px of the picture, as it is before any grade */
+  pickColor(x: number, y: number): [number, number, number] {
+    this.gl.again({ raw: true })
+    const c = this.gl.pixel(x, y)
+    this.gl.again(this.view)
+    return c
+  }
+  /** a small copy of a clip's own picture (no grade) at a moment inside it, for white balance and shot match */
+  async grab(c: MediaClip, t: number): Promise<Uint8ClampedArray | null> {
+    const p = this.p
+    const k = Math.min(frame(p, c.start + c.dur) - 1, Math.max(frame(p, c.start), Math.floor(t * p.fps + 1e-3)))
+    const a = p.assets[c.asset]
+    const ratio = a?.width && a.height ? a.width / a.height : 9 / 16
+    const cv = new OffscreenCanvas(ratio >= 1 ? 192 : Math.round(192 * ratio), ratio >= 1 ? Math.round(192 / ratio) : 192)
+    const g = cv.getContext('2d', { willReadFrequently: true })!
+    if (a?.kind === 'image') {
+      await this.media.image(c.asset)
+      const b = this.media.images.get(c.asset)
+      if (!b) return null
+      g.drawImage(b, 0, 0, cv.width, cv.height)
+    } else {
+      const u = this.media.url(c.asset)
+      if (!u) return null
+      const sample = await (await sinkFor(u))?.getSample(sourceTime(p, c, k))
+      if (!sample) return null
+      sample.draw(g, 0, 0, cv.width, cv.height)
+      sample.close()
+    }
+    return g.getImageData(0, 0, cv.width, cv.height).data
+  }
+
   /** resolves when no picture is being made */
   async quiet() {
     while (this.stillBusy) await new Promise((r) => setTimeout(r, 4))
@@ -260,6 +304,7 @@ export class Player {
       p.width,
       p.height,
       layers(p, k, (c) => pictureOf(this.media, c, p, sample(c), open)),
+      this.view,
     )
     for (const f of open) f.close()
   }

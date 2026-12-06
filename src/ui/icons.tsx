@@ -50,6 +50,9 @@ const P: Record<string, string> = {
   skim: 'M7.500 3.500h9V8L12 11.500 7.500 8zM12 11.500V21M4 21h16',
   keyboard: 'M3 6.500h18v11H3zM6.500 10h.01M10 10h.01M13.500 10h.01M17 10h.01M8 14h8',
   rotate: 'M19 12a7 7 0 1 1-2.200-5.100M19 4v4h-4',
+  palette: 'M12 3.500a8.500 8.500 0 1 0 0 17c1.300 0 1.800-.9 1.500-1.900-.4-1.200.3-2.300 1.600-2.300H17a3.500 3.500 0 0 0 3.500-3.500c0-5.200-3.800-9.300-8.500-9.300zM7.500 11.500h.01M9.500 7.500h.01M14.500 7.500h.01M17 11h.01',
+  drop: 'M14.500 4.500l5 5M17 7l-9.500 9.500-3 1 1-3L15 5M12.500 9.500l2 2',
+  compare: 'M12 3v18M4.500 5.500h15v13h-15z',
 }
 const FILLED = new Set(['play', 'pause'])
 export function Icon({ n, size = 16 }: { n: keyof typeof P | string; size?: number }) {

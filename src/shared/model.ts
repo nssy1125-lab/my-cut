@@ -40,6 +40,48 @@ export interface Color {
   shadows?: number
   /** 0..100 */
   vignette?: number
+  /** colour wheels, as in DaVinci: shadows, midtones, highlights, everything */
+  lift?: Wheel
+  gamma?: Wheel
+  gain?: Wheel
+  offset?: Wheel
+  /** points 0..1 from the dark end to the light end; m = all three channels */
+  curves?: { m?: Curve; r?: Curve; g?: Curve; b?: Curve }
+  /** around the colour circle: x = hue 0..1, y 0.5 = untouched */
+  hues?: { hue?: Curve; sat?: Curve; lum?: Curve }
+  /** a look: one of the built-in ones, or a .cube file in .cut/luts */
+  lut?: { look?: string; file?: string; mix?: number }
+  /** one part of the picture only: a colour picked out of it, a shape, or both */
+  local?: Local
+  /** to look like another clip: each channel × gain + add, before everything else */
+  match?: { gain: [number, number, number]; add: [number, number, number] }
+}
+
+/** x, y: where the dot is in the wheel, -100..100 (right = red, up = yellow-green); l: the ring, darker or lighter */
+export interface Wheel {
+  x?: number
+  y?: number
+  l?: number
+}
+
+/** [x, y] points, sorted by x */
+export type Curve = [number, number][]
+
+export interface Local {
+  /** colours near this one: hue 0..360 ± width, saturation and lightness 0..100 */
+  key?: { hue: number; width: number; sat?: [number, number]; lum?: [number, number]; soft?: number }
+  /** where in the picture, 0..1 of it from the top left: middle and half size */
+  shape?: { kind: 'circle' | 'rect'; x: number; y: number; w: number; h: number; soft?: number; rot?: number }
+  /** everything except what is picked */
+  invert?: boolean
+  /** what is done to the part picked out, -100..100 */
+  exposure?: number
+  contrast?: number
+  saturation?: number
+  temperature?: number
+  tint?: number
+  /** turns the colours, -100..100 = -180..180 degrees */
+  hue?: number
 }
 
 /** what is done to the face in a picture; 0 = untouched */
@@ -150,7 +192,22 @@ export interface TextClip {
   over?: TextStyle
 }
 
-export type Clip = MediaClip | TextClip
+/** grades everything below it on the picture, while it lasts (调节图层) */
+export interface AdjustClip {
+  id: string
+  type: 'adjust'
+  start: number
+  dur: number
+  color?: Color
+  /** 0..1: how much of the grade */
+  opacity?: number
+  fadeIn?: number
+  fadeOut?: number
+  off?: boolean
+  name?: string
+}
+
+export type Clip = MediaClip | TextClip | AdjustClip
 
 export interface Track {
   id: string
@@ -204,6 +261,7 @@ export const q = (p: Pick<Project, 'fps'>, t: number) => +(Math.round(t * p.fps)
 export const end = (c: Clip) => c.start + c.dur
 export const isMedia = (c: Clip): c is MediaClip => c.type === 'media'
 export const isText = (c: Clip): c is TextClip => c.type === 'text'
+export const isAdjust = (c: Clip): c is AdjustClip => c.type === 'adjust'
 export const speedOf = (c: Clip) => (isMedia(c) ? (c.speed ?? 1) : 1)
 const EPS = 1e-4
 
@@ -421,10 +479,10 @@ export function cutRange(p: Project, a: number, b: number): Project {
         // a caption or an effect that crosses the cut stays one piece, only shorter
         // speech is cut like the picture; an effect that started before plays on
         const speech = isMedia(c) && (p.assets[c.asset]?.kind === 'video' || !!p.assets[c.asset]?.speech)
-        if (isText(c) || (tr.kind === 'audio' && !speech)) {
+        if (isText(c) || isAdjust(c) || (tr.kind === 'audio' && !speech)) {
           const kept = c.dur - (Math.min(end(c), b) - Math.max(c.start, a))
           if (frame(p, kept) < MIN_FRAMES) return []
-          if (isText(c)) return [{ ...c, start: q(p, Math.min(c.start, a)), dur: q(p, kept) }]
+          if (isText(c) || isAdjust(c)) return [{ ...c, start: q(p, Math.min(c.start, a)), dur: q(p, kept) }]
           if (c.start < a) return [c]
         }
         const left = slice(p, c, c.start, a)
@@ -493,7 +551,7 @@ export function fitStart(p: Project, track: Track, dur: number, want: number, ig
 }
 
 export const accepts = (t: Track, c: Clip, p: Project) =>
-  isText(c) ? t.kind === 'text' : p.assets[c.asset]?.kind === 'audio' ? t.kind === 'audio' : t.kind === 'video' || (t.kind === 'audio' && !!p.assets[c.asset]?.hasAudio)
+  isAdjust(c) ? t.kind === 'video' && !t.main : isText(c) ? t.kind === 'text' : p.assets[c.asset]?.kind === 'audio' ? t.kind === 'audio' : t.kind === 'video' || (t.kind === 'audio' && !!p.assets[c.asset]?.hasAudio)
 
 /** put a clip on a track; a main-track clip goes between its neighbours and pushes the rest back */
 export function insert(p: Project, trackId: string, clip: Clip): Project {
@@ -851,7 +909,7 @@ export function check(p: Project): string[] {
     if (!['video', 'text', 'audio'].includes(t.kind)) bad.push(`${where}的 kind 要是 video / text / audio`)
     let prev: Clip | null = null
     for (const c of sorted(t.clips ?? [])) {
-      const me = `${where} ${c.start?.toFixed?.(2)} 秒「${isText(c) ? c.text : (p.assets[(c as MediaClip).asset]?.name ?? (c as MediaClip).asset)}」`
+      const me = `${where} ${c.start?.toFixed?.(2)} 秒「${isText(c) ? c.text : isAdjust(c) ? '调节图层' : (p.assets[(c as MediaClip).asset]?.name ?? (c as MediaClip).asset)}」`
       if (!c.id || ids.has(c.id)) bad.push(`${me}：id 缺少或重复`)
       ids.add(c.id)
       if (!(c.start >= 0) || !(c.dur > 0)) bad.push(`${me}：start / dur 不对`)
@@ -865,11 +923,13 @@ export function check(p: Project): string[] {
           if (!accepts(t, c, p)) bad.push(`${me}：这种素材不能放在这条轨道`)
           if (a.kind !== 'image' && (c.in < -EPS || c.in + c.dur * speedOf(c) > a.dur + 1.5 / p.fps)) bad.push(`${me}：超出素材长度（素材 ${a.dur.toFixed(2)} 秒）`)
         }
+      } else if (isAdjust(c)) {
+        if (t.kind !== 'video' || t.main) bad.push(`${me}：调节图层要放在主轨道以外的画面轨道`)
       } else if (isText(c)) {
         if (t.kind !== 'text') bad.push(`${me}：文字要放在文字轨道`)
         if (c.hl && !c.text.includes(c.hl)) bad.push(`${me}：高亮「${c.hl}」不在文字里`)
         if (c.style && !p.styles[c.style]) bad.push(`${me}：没有「${c.style}」这个样式`)
-      } else bad.push(`${me}：type 要是 media 或 text`)
+      } else bad.push(`${me}：type 要是 media、text 或 adjust`)
       prev = c
     }
   }

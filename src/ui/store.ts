@@ -45,6 +45,12 @@ export interface State {
   tab: string
   /** another program changed the file just now */
   outside: number
+  /** before/after: 0..1 of the picture is shown as it was; null = off */
+  split: number | null
+  /** this clip shows what its local correction picks */
+  maskOf: string | null
+  /** the next click on the picture picks a colour */
+  picking: boolean
 }
 
 let toastId = 0
@@ -96,7 +102,7 @@ export class Editor {
     this.folder = folder
     this.dir = o.dir
     this.etag = o.etag
-    this.state = { p: o.project, line: o.line, lines: o.lines, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, tool: 'select', skim: false, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0 }
+    this.state = { p: o.project, line: o.line, lines: o.lines, derived: o.derived, sel: [], playing: false, saving: 'saved', saveError: '', canUndo: false, canRedo: false, toasts: [], snap: true, tool: 'select', skim: false, pps: 0, solo: [], safe: false, together: true, tab: 'media', outside: 0, split: null, maskOf: null, picking: false }
     this.events = new EventSource(`/api/events?p=${q(folder)}`)
     const on = <T>(name: string, f: (d: T) => void) => this.events.addEventListener(name, (e) => f(JSON.parse((e as MessageEvent).data) as T))
     on<{ id: string; d: Derived }>('derived', ({ id, d }) => {
@@ -141,6 +147,13 @@ export class Editor {
     this.player?.dispose()
     this.player = null
     window.removeEventListener('beforeunload', this.leaving)
+  }
+
+  /** what the next colour picked off the picture is for */
+  picker: ((rgb: [number, number, number]) => void) | null = null
+  pick(f: ((rgb: [number, number, number]) => void) | null) {
+    this.picker = f
+    this.put({ picking: !!f })
   }
 
   attach(canvas: HTMLCanvasElement) {

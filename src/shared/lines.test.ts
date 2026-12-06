@@ -64,7 +64,7 @@ test('another shape keeps everything in the picture', () => {
   p = resize(p, 1920, 1080)
   const c = p.tracks.find((t) => t.main)!.clips[0]
   expect(c).toMatchObject({ fit: 'contain', backdrop: 'blur' })
-  expect((p.tracks.find((t) => t.id === 'titles')!.clips[0].y ?? 0)).toBe(-420)
+  expect((p.tracks.find((t) => t.id === 'titles')!.clips[0] as { y?: number }).y ?? 0).toBe(-420)
   expect(p.styles.caption.y).toBe(370)
   expect(check(p)).toEqual([])
   const square = resize(start(), 1080, 1080)

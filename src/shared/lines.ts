@@ -125,6 +125,7 @@ export function resize(p: Project, width: number, height: number): Project {
       ...t,
       clips: t.clips.map((c) => {
         if (isText(c)) return { ...c, ...(c.x === undefined ? {} : { x: x(c.x, 60) }), ...(c.y === undefined ? {} : { y: y(c.y, Math.min(height / 3, size(c) * 0.8)) }) }
+        if (!isMedia(c)) return c
         const a = p.assets[c.asset]
         if (!a?.width || !a.height || c.fit) return c
         // filling would cut away more than half of the picture: show it whole instead

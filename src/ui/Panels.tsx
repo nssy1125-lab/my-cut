@@ -7,6 +7,7 @@ import { Icon } from './icons'
 import { winOf } from './windows'
 import { captionTrack, styleName, useEd, type Editor } from './store'
 import { stamp } from './Timeline'
+import { ColorPanel } from './Grade'
 
 const TABS: [string, string, string][] = [
   ['media', '素材', 'clip'],
@@ -14,6 +15,7 @@ const TABS: [string, string, string][] = [
   ['text', '文本', 'ti'],
   ['captions', '字幕', 'caption'],
   ['words', '文字稿', 'words'],
+  ['color', '调色', 'palette'],
 ]
 
 export function Panels({ ed, native }: { ed: Editor; native: boolean }) {
@@ -33,6 +35,7 @@ export function Panels({ ed, native }: { ed: Editor; native: boolean }) {
         {tab === 'words' && <WordsPanel ed={ed} />}
         {tab === 'captions' && <CaptionsPanel ed={ed} />}
         {tab === 'text' && <TextPanel ed={ed} />}
+        {tab === 'color' && <ColorPanel ed={ed} />}
         {tab === 'sound' && <Browse key="sound" ed={ed} native={native} kinds={['music', 'sfx']} />}
       </div>
     </aside>

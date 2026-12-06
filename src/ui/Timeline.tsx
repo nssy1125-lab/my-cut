@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RP, type ReactNode } from 'react'
 import { fileUrl } from '../engine/player'
-import { detachAudio, duration, end, findClip, isMedia, isText, nudge, patchClip, remove, speedOf, split, trim, uid, type Asset, type Clip, type Project, type Track } from '../shared/model'
+import { detachAudio, duration, end, findClip, isAdjust, isMedia, isText, nudge, patchClip, remove, speedOf, split, trim, uid, type Asset, type Clip, type Project, type Track } from '../shared/model'
 import { levelOf } from '../shared/level'
 import { isFlat, LOOK, lookOf, type Look } from '../shared/look'
 import type { Derived } from './api'
@@ -137,12 +137,12 @@ const ClipView = memo(function ClipView({ folder, c, t, a, d, fps, pps, va, vb, 
   const look = lookOf(t)
   const flat = isFlat(look)
   if (x1 <= x0 && !ghost) return null
-  const name = isText(c) ? c.text.replace(/\n/g, ' ') : a ? a.name.replace(/\.[a-z0-9]{2,4}$/i, '') : ''
+  const name = isAdjust(c) ? c.name || '调节图层' : isText(c) ? c.text.replace(/\n/g, ' ') : a ? a.name.replace(/\.[a-z0-9]{2,4}$/i, '') : ''
   const lost = isMedia(c) && (!a || d?.state === 'error')
   const sound = t.kind === 'audio' && isMedia(c)
   return (
     <div
-      className={`clip k-${look}${flat ? ' flat' : ''}${lost ? ' lost' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted || c.off ? ' off' : ''}`}
+      className={`clip k-${look}${isAdjust(c) ? ' adjust' : ''}${flat ? ' flat' : ''}${lost ? ' lost' : ''}${sel ? ' sel' : ''}${ghost ? ' ghost' : ''}${t.hidden || t.muted || c.off ? ' off' : ''}`}
       style={{ left, width: w, height: h, transform: ghost ? `translateX(${ghost}px)` : undefined }}
       data-clip={c.id}
       onPointerDown={(e) => onDown(e, c, t, 'body')}
@@ -153,7 +153,7 @@ const ClipView = memo(function ClipView({ folder, c, t, a, d, fps, pps, va, vb, 
       {w > 14 && (
         <span className="lab" style={{ left: HEAD + 3 }}>
           {look === 'caption' && <b className="sign">A<Icon n="lines" size={9} /></b>}
-          {look === 'fx' && <b className="sign"><Icon n="spark" size={12} /></b>}
+          {isAdjust(c) ? <b className="sign"><Icon n="palette" size={12} /></b> : look === 'fx' && <b className="sign"><Icon n="spark" size={12} /></b>}
           {look === 'trans' && <b className="sign"><Icon n="bow" size={12} /></b>}
           {isMedia(c) && c.speed && c.speed !== 1 ? <b><Icon n="gauge" size={11} /> {c.speed}x</b> : null}
           {isMedia(c) && d?.state === 'working' ? <b>{Math.round((d.progress ?? 0) * 100)}%</b> : null}

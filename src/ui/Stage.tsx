@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RP } from 'react'
 import { placeMedia, placeText, visible } from '../engine/compose'
-import { safeZones, CAPTION_STYLE, duration, findClip, frame, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
+import { safeZones, CAPTION_STYLE, duration, findClip, frame, isAdjust, isMedia, isText, patchClip, uid, type Clip, type Project } from '../shared/model'
 import { Icon } from './icons'
 import { useEd, useTime, type Editor } from './store'
 import { focusIn, leaveField, winOf } from './windows'
@@ -19,6 +19,7 @@ export function boxOf(p: Project, c: Clip, t: number): Box | null {
     const s = placeText(p, c, Math.min(c.start + c.dur, Math.max(c.start + 0.6, t)))
     return { x: s.cx, y: s.cy, w: s.img.w * s.k + 24, h: s.img.h * s.k + 16, rot: s.rot }
   }
+  if (!isMedia(c)) return null
   const a = p.assets[c.asset]
   if (!a?.width || !a.height) return null
   const m = placeMedia(p, c, a.width, a.height, t)
@@ -35,7 +36,7 @@ const contains = (b: Box, x: number, y: number) => {
 export const shared = (ed: Editor, c: Clip) => isText(c) && ed.state.together && (c.style ?? CAPTION_STYLE) === CAPTION_STYLE
 
 export function Stage({ ed }: { ed: Editor }) {
-  const [p, sel, playing, safe] = useEd(ed, (s) => [s.p, s.sel, s.playing, s.safe] as const)
+  const [p, sel, playing, safe, split, maskOf, picking] = useEd(ed, (s) => [s.p, s.sel, s.playing, s.safe, s.split, s.maskOf, s.picking] as const)
   const k = useTime(ed, (t) => Math.floor(t * ed.state.p.fps + 1e-3))
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -43,6 +44,14 @@ export function Stage({ ed }: { ed: Editor }) {
   const [guides, setGuides] = useState<{ x?: boolean; y?: boolean }>({})
 
   useEffect(() => ed.attach(canvas.current!), [ed])
+  // before/after and the local selection are only ever in the preview
+  useEffect(() => ed.player?.setView({ split: split === null ? 0 : split * p.width, mask: maskOf ?? undefined }), [ed, split, maskOf, p.width])
+  useEffect(() => {
+    if (!picking) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && ed.pick(null)
+    window.addEventListener('keydown', esc, true)
+    return () => window.removeEventListener('keydown', esc, true)
+  }, [ed, picking])
   useLayoutEffect(() => {
     const w = wrap.current!
     const read = () => {
@@ -119,6 +128,16 @@ export function Stage({ ed }: { ed: Editor }) {
   const down = (e: RP) => {
     if (e.button) return
     leaveField(e.target)
+    if (ed.picker) {
+      e.preventDefault()
+      const r = canvas.current!.getBoundingClientRect()
+      const f = ed.picker
+      ed.pick(null)
+      if (playing) ed.player?.pause()
+      const rgb = ed.player?.pickColor(((e.clientX - r.left) / r.width) * p.width, ((e.clientY - r.top) / r.height) * p.height)
+      if (rgb) f(rgb)
+      return
+    }
     if (playing) return ed.player?.pause()
     const pt = at(e)
     // what is already selected wins, then the front one
@@ -138,6 +157,7 @@ export function Stage({ ed }: { ed: Editor }) {
     if (one.track.locked) return
     const base = ed.state.p
     const key = `drag-${uid()}`
+    if (isAdjust(c)) return
     const s0 = c.scale ?? 1
     const all = shared(ed, c)
     const style = isText(c) ? (c.style ?? CAPTION_STYLE) : ''
@@ -184,8 +204,10 @@ export function Stage({ ed }: { ed: Editor }) {
     <div className="stage">
       <div className="pane-title">播放器</div>
       <div className="stage-area" ref={wrap} onPointerDown={(e) => e.target === e.currentTarget && ed.select([])}>
-        <div className="screen" style={{ width: size.w, height: size.h }} onPointerDown={down} onDoubleClick={dbl}>
+        <div className={picking ? 'screen picking' : 'screen'} style={{ width: size.w, height: size.h }} onPointerDown={down} onDoubleClick={dbl}>
           <canvas ref={canvas} />
+          {split !== null && <Split ed={ed} at={split} />}
+          {picking && <div className="pickhint">点画面选颜色 · Esc 取消</div>}
           {safe && <Safe p={p} />}
           {guides.x && <i className="guide v" />}
           {guides.y && <i className="guide h" />}
@@ -207,6 +229,29 @@ export function Stage({ ed }: { ed: Editor }) {
   )
 }
 
+/** before and after: drag the line */
+function Split({ ed, at }: { ed: Editor; at: number }) {
+  const down = (e: RP) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const box = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect()
+    const w = winOf(e.target)
+    const move = (ev: PointerEvent) => ed.put({ split: Math.min(1, Math.max(0, (ev.clientX - box.left) / box.width)) })
+    const up = () => {
+      w.removeEventListener('pointermove', move)
+      w.removeEventListener('pointerup', up)
+    }
+    w.addEventListener('pointermove', move)
+    w.addEventListener('pointerup', up)
+  }
+  return (
+    <div className="split" style={{ left: `${at * 100}%` }} onPointerDown={down} onDoubleClick={(e) => { e.stopPropagation(); ed.put({ split: null }) }} title="拖动比较，双击关掉">
+      <span className="l">原片</span>
+      <span className="r">调色后</span>
+    </div>
+  )
+}
+
 /** what Instagram and Facebook put on top of a reel */
 function Safe({ p }: { p: Project }) {
   return (
@@ -217,7 +262,7 @@ function Safe({ p }: { p: Project }) {
 }
 
 function Transport({ ed }: { ed: Editor }) {
-  const [p, playing, safe] = useEd(ed, (s) => [s.p, s.playing, s.safe] as const)
+  const [p, playing, safe, split] = useEd(ed, (s) => [s.p, s.playing, s.safe, s.split] as const)
   const now = useTime(ed, (t) => timecode(t, ed.state.p.fps))
   const [vol, setVol] = useState(ed.volume)
   return (
@@ -231,6 +276,9 @@ function Transport({ ed }: { ed: Editor }) {
         </button>
       </div>
       <div className="right">
+        <button className={split !== null ? 'on' : ''} title="前后对比：左边原片，右边调色后（不会出现在成片）" onClick={() => ed.put({ split: split === null ? 0.5 : null })}>
+          <Icon n="compare" />
+        </button>
         <button className={safe ? 'on' : ''} disabled={!safeZones(p).length} title="显示 Instagram / Facebook 会挡住的地方（不会出现在成片）" onClick={() => ed.put({ safe: !safe })}>
           <Icon n="safe" />
         </button>

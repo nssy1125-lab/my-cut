@@ -1,8 +1,9 @@
 // What is on the picture at one frame, as a list of layers.
 
-import { beats, end, frame, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
+import { beats, end, frame, isAdjust, isMedia, isText, styleOf, type Clip, type MediaClip, type Project, type TextClip } from '../shared/model'
 import type { Face } from './face'
 import type { Layer } from './gl'
+import { graded } from './grade'
 import { drawText, type TextImage } from './text'
 
 export interface Picture {
@@ -93,7 +94,10 @@ export function layers(p: Project, k: number, picture: (c: MediaClip) => Picture
   const t = k / p.fps
   const out: { slot: string; layer: Layer }[] = []
   for (const c of visible(p, k)) {
-    if (isText(c)) {
+    if (isAdjust(c)) {
+      const o = (c.opacity ?? 1) * fade(c, t + 0.5 / p.fps)
+      if (o > 0 && graded(c.color)) out.push({ slot: c.id, layer: { ...black(p), key: 'adjust', opacity: o, color: c.color, adjust: true } })
+    } else if (isText(c)) {
       if (!c.text.trim() && !c.sub) continue
       const q = placeText(p, c, t)
       if (q.opacity <= 0) continue

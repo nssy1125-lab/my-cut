@@ -204,7 +204,7 @@ const commands: Record<string, () => Promise<void>> = {
     for (const t of [...p.tracks].reverse()) {
       say(`\n轨道 ${t.id}「${t.name}」${t.kind}${t.main ? ' 主轨' : ''}${t.music ? ' 音乐' : ''}${t.muted ? ' 静音' : ''}${t.hidden ? ' 隐藏' : ''}${t.locked ? ' 锁定' : ''}`)
       for (const c of t.clips) {
-        const what = model.isText(c) ? `「${c.text.replace(/\n/g, ' / ')}」${c.hl ? ` 高亮「${c.hl}」` : ''}${c.sub ? ` ${c.sub}` : ''}${c.style && c.style !== 'caption' ? ` [${c.style}]` : ''}` : `${p.assets[c.asset]?.name ?? c.asset}  素材 ${c.in.toFixed(2)}–${(c.in + c.dur * model.speedOf(c)).toFixed(2)}${c.speed && c.speed !== 1 ? ` ${c.speed}x` : ''}${c.gain ? ` ${c.gain}dB` : ''}${c.muted ? ' 静音' : ''}${c.scale && c.scale !== 1 ? ` 放大${c.scale}` : ''}${c.zoomTo ? ` 推到${c.zoomTo}` : ''}`
+        const what = model.isAdjust(c) ? `调节图层${c.name ? `「${c.name}」` : ''}${c.color ? ' 有调色' : ''}` : model.isText(c) ? `「${c.text.replace(/\n/g, ' / ')}」${c.hl ? ` 高亮「${c.hl}」` : ''}${c.sub ? ` ${c.sub}` : ''}${c.style && c.style !== 'caption' ? ` [${c.style}]` : ''}` : `${p.assets[c.asset]?.name ?? c.asset}  素材 ${c.in.toFixed(2)}–${(c.in + c.dur * model.speedOf(c)).toFixed(2)}${c.speed && c.speed !== 1 ? ` ${c.speed}x` : ''}${c.gain ? ` ${c.gain}dB` : ''}${c.muted ? ' 静音' : ''}${c.scale && c.scale !== 1 ? ` 放大${c.scale}` : ''}${c.zoomTo ? ` 推到${c.zoomTo}` : ''}`
         say(`  ${sec(c.start)}–${sec(model.end(c))}  ${c.id}  ${what}`)
       }
     }

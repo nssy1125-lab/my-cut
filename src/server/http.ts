@@ -257,6 +257,24 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         })
         return json({ path: f }, 201)
       }
+      case 'PUT lut': {
+        // a .cube look, kept with the project so the film exports the same anywhere
+        const d = dir()
+        const name = path.basename(u.searchParams.get('name') ?? '').replace(/^\.+/, '').replace(/[^\p{L}\p{N} ._()-]/gu, '_')
+        if (!/\.cube$/i.test(name)) throw new Refused('只能放 .cube 的 LUT')
+        if (Number(req.headers['content-length'] ?? 0) > 64 * 1024 * 1024) throw new Refused('LUT 太大了（最多 64 MB）')
+        const luts = path.join(d, '.cut', 'luts')
+        await mkdir(luts, { recursive: true })
+        const f = path.join(luts, name)
+        await pipeline(req, createWriteStream(`${f}.tmp`))
+        await rename(`${f}.tmp`, f)
+        return json({ file: name }, 201)
+      }
+      case 'GET luts': {
+        const luts = path.join(dir(), '.cut', 'luts')
+        const files = existsSync(luts) ? (await readdir(luts)).filter((x) => /\.cube$/i.test(x)).sort() : []
+        return json({ files })
+      }
       case 'POST transcribe': {
         const d = dir()
         const b = await body<{ asset: string; language?: string }>(req)

@@ -4,11 +4,12 @@
 import { BufferTarget, CanvasSource, Mp4OutputFormat, Output, getFirstEncodableVideoCodec } from 'mediabunny'
 import type { Derived } from '../server/media'
 import type { ExportOptions, ExportResult } from '../server/finish'
-import { duration, frame, isMedia, safeZones, type MediaClip, type Project } from '../shared/model'
+import { duration, frame, isAdjust, isMedia, safeZones, type MediaClip, type Project } from '../shared/model'
 import { duckCurve, schedule, wav } from './audio'
 import { forgetTexts, layers, visible } from './compose'
 import { Reader } from './frames'
 import { Compositor } from './gl'
+import { fileLut, lutError } from './grade'
 import { Media, meet, pictureOf } from './player'
 import { coveredTexts } from './safe'
 
@@ -73,11 +74,17 @@ export async function exportFilm(folder: string, p: Project, derived: Record<str
   media.derived = derived
   say('载入素材', 0)
   await media.prepare(p)
+  for (const t of p.tracks)
+    for (const c of t.clips) {
+      const file = (isMedia(c) || isAdjust(c)) && c.color?.lut?.file
+      if (file && !fileLut(folder, file)) throw new Error(lutError(folder, file) ?? `LUT「${file}」读不到`)
+    }
   await document.fonts.ready
   forgetTexts()
 
   const canvas = new OffscreenCanvas(p.width, p.height)
   const gl = new Compositor(canvas)
+  gl.folder = folder
   const bitrate = Math.round(p.width * p.height * p.fps * 0.26)
   const codec = await getFirstEncodableVideoCodec(['avc'], { width: p.width, height: p.height, bitrate })
   if (!codec) throw new Error('这里不能编码 H.264')
@@ -124,6 +131,7 @@ export async function stills(folder: string, p: Project, derived: Record<string,
   forgetTexts()
   const canvas = new OffscreenCanvas(p.width, p.height)
   const gl = new Compositor(canvas)
+  gl.folder = folder
   const out: string[] = []
   const small = document.createElement('canvas')
   small.width = width

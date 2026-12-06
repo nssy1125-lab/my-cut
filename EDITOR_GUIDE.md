@@ -126,8 +126,23 @@ export default (p, m, ctx) => {
 | `fit` | `cover` 填满（默认，会裁）或 `contain` 完整显示 |
 | `backdrop` | `contain` 时后面垫什么：`blur`、`black`、`none` |
 | `zoomTo` | 到结尾时慢慢放大到几倍，例如 1.05 |
-| `color` | `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows`（−100 到 100）、`vignette`（0–100） |
+| `color` | 调色，见下面「调色」 |
 | `beauty` | 脸：`slim` 瘦脸（负数胖脸）、`eyes` 大眼（负数小眼）、`nose` 瘦鼻、`chin` 下巴长短、`mouth` 嘴巴大小（都是 −100 到 100）、`smooth` 磨皮、`white` 美白（0–100）。自然一点：`{ "slim": 25, "eyes": 15, "smooth": 40, "white": 15 }`。同一个人的每一段都要一样；他没说要就不要加 |
+
+**调色** `color`（画面片段和调节图层都有，全部可以不写）
+
+| 属性 | 意思 |
+| --- | --- |
+| `exposure` `contrast` `saturation` `temperature` `tint` `highlights` `shadows` | −100 到 100 |
+| `vignette` | 暗角 0–100 |
+| `lift` `gamma` `gain` `offset` | 色轮：暗部、中间调、亮部、整体。`{ "x": 30, "y": -10, "l": 5 }`：`x` `y` 是圆点位置（−100 到 100，右边红、上面黄绿、左边青、下面蓝紫），`l` 是明暗 |
+| `curves` | `{ "m": [[0,0],[0.25,0.2],[0.75,0.8],[1,1]] }`，点是 0–1，`m` 亮度，`r` `g` `b` 单色 |
+| `hues` | 色相曲线 `hue` `sat` `lum`：`[[色相 0–1, 值 0–1]]`，0.5 是不变，例如 `{ "sat": [[0.6, 0.8]] }` 天空更蓝 |
+| `lut` | `{ "look": "teal-orange", "mix": 80 }`；内建的有 `teal-orange` `film` `fade` `mono` `cool` `warm` `kodak` `cyber` `vivid` `moody`。或 `{ "file": "xxx.cube" }`，档案在项目的 `.cut/luts/` |
+| `local` | 只调一部分：`key`（`hue` 0–360、`width`、`sat` `lum` 范围 0–100、`soft`）和／或 `shape`（`kind` `circle` 或 `rect`，`x` `y` 中心、`w` `h` 半宽半高，都是画面的 0–1，`soft` `rot`），`invert` 反选，再写 `exposure` `contrast` `saturation` `temperature` `tint` `hue` |
+| `match` | 镜头匹配算出来的 `{ "gain": [r,g,b], "add": [r,g,b] }`，不要自己写 |
+
+**调节图层** `type: "adjust"`：放在主轨道以外的画面轨道（例如「特效」），在它这段时间里调它下面所有画面的颜色，字幕在它上面就不会被调。属性：`start` `dur` `color` `opacity`（强度 0–1）`fadeIn` `fadeOut` `name`。
 
 **文字片段** `type: "text"`
 
