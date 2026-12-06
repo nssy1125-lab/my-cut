@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import { uid, type Asset, type Project, type Word } from '../shared/model'
 import { bakeKey, filters, FILTERS, type Baked } from '../shared/voice'
 import { listen } from './listen'
-import { deep, deepFrames, picture } from './picture'
+import { deep, deepFrames, picture, PLAY_VERSION } from './picture'
 import { ENV, HOW, MAC, rename, tool } from './os'
 import { Refused } from './store'
 
@@ -136,6 +136,8 @@ export interface Derived {
   bits?: number
   /** the original has more than 8 bits: the film reads it again rather than the copy */
   deep?: boolean
+  /** how `play` was made (PLAY_VERSION) */
+  made?: number
 }
 
 export const derivedDir = (dir: string) => path.join(dir, '.cut', 'media')
@@ -262,6 +264,7 @@ async function build(dir: string, p: Project, a: Asset, tell: (d: Derived) => vo
       const made = await picture(src, info, { fps, maxW, maxH, box }, (args, cwd) => make(`${a.id}.mp4`, args, (t) => progress((t / a.dur) * 0.97), cwd))
       d.play = rel(made.file)
       d.bits = made.bits
+      d.made = PLAY_VERSION
       if (deep(info)) d.deep = true
     }
     const ratio = (a.width ?? 9) / (a.height ?? 16)
@@ -302,12 +305,8 @@ export async function ensure(dir: string, p: Project, tell: (id: string, d: Deri
     const stamp = st ? `${st.size}-${Math.round(st.mtimeMs)}-${p.fps}` : null
     const whole = had?.state === 'ready' && [had.play, had.audio, had.strip?.file].every((f) => !f || existsSync(path.join(dir, f)))
     // the original may be gone or on another disk: what was made from it still plays
-    // footage of more than 8 bits had an 8-bit copy before: make it again, once
-    if (whole && stamp && had.stamp === stamp && a.kind === 'video' && !a.alpha && had.bits === undefined) {
-      const info = await probe(sourceOf(dir, a)).catch(() => null)
-      if (info && deep(info)) had.state = 'working'
-      else if (info) await saveDerived(dir, a.id, { ...((await readDerived(dir, a.id)) ?? had), bits: 8 })
-    }
+    // a playing copy made the old way (too squeezed, 8 bits for log) is made again, once
+    if (whole && stamp && had.stamp === stamp && a.kind === 'video' && !a.alpha && had.play && (had.made ?? 1) < PLAY_VERSION) had.state = 'working'
     if (whole && had.state === 'ready' && (!stamp || had.stamp === stamp)) {
       // made before loudness was measured
       if (had.audio && had.lufs === undefined) {

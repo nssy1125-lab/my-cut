@@ -46,6 +46,12 @@ export function playSize(info: Probe, maxW: number, maxH: number): [number, numb
   return [even(info.width!), even(info.height!)]
 }
 
+/**
+ * How the playing copy is made; a copy made another way is made again once. 2: much less
+ * squeezed (faces were blotchy at 6 Mb/s, the film is drawn from this copy), 10 bits for log.
+ */
+export const PLAY_VERSION = 2
+
 export async function picture(src: string, info: Probe, o: { fps: number; maxW: number; maxH: number; box: string }, make: Make): Promise<{ file: string; bits: number }> {
   const g = ['-g', String(Math.round(o.fps / 2)), '-bf', '0']
   const ten = deep(info)
@@ -75,14 +81,14 @@ export async function picture(src: string, info: Probe, o: { fps: number; maxW: 
           bits: 10,
         }
       return {
-        file: await make((f) => [...read, '-vf', `fps=${o.fps}:start_time=0,scale_vt=w=${sw}:h=${sh},hwdownload,format=${info.hdr ? 'p010le,format=yuv420p10le' : 'nv12|p010le'},${colours}format=yuv420p${turn}`, '-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-q:v', '70', ...g, ...TAGS, f], cwd),
+        file: await make((f) => [...read, '-vf', `fps=${o.fps}:start_time=0,scale_vt=w=${sw}:h=${sh},hwdownload,format=${info.hdr ? 'p010le,format=yuv420p10le' : 'nv12|p010le'},${colours}format=yuv420p${turn}`, '-c:v', 'h264_videotoolbox', '-profile:v', 'high', '-q:v', '88', ...g, ...TAGS, f], cwd),
         bits: 8,
       }
     } catch {
       // an odd film: the processor can read anything
     }
   }
-  return { file: await make((f) => ['-i', src, '-an', '-vf', `fps=${o.fps}:start_time=0,${o.box},${colours}format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', ten ? '12' : '16', ...g, ...TAGS, f], cwd), bits: 8 }
+  return { file: await make((f) => ['-i', src, '-an', '-vf', `fps=${o.fps}:start_time=0,${o.box},${colours}format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', ...g, ...TAGS, f], cwd), bits: 8 }
 }
 
 /**
