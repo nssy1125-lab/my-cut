@@ -10,6 +10,12 @@
 
 它会问你可不可以执行几个命令，看过再允许。要输入密码的时候它会停下来给你自己输入。
 
+**已经装过，要更新：** 先关掉 MY CUT（Mac 按 ⌘Q），再新开一个对话，贴上这句：
+
+> 帮我更新 MY CUT：到我用户文件夹里的 my-cut，git pull，再按 INSTALL.md 的「更新」那段重新安装。
+
+你的项目和设定不会动。自己更新：[Mac](#更新mac) 或 [Windows](#更新windows)。
+
 想自己来：[Mac](#mac) 或 [Windows](#windows)。
 
 # Mac

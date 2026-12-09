@@ -29,7 +29,7 @@ git clone https://github.com/nssy1125-lab/my-cut.git "$HOME\my-cut"
 
 第一次听写会下载语音模型（Mac 约 3 GB，Windows 约 1.6 GB），之后不用联网。
 
-更新：关掉 App（Mac 按 ⌘Q），`git pull`，再运行一次安装。项目和设定不会动。
+更新：关掉 App（Mac 按 ⌘Q），`git pull`，再运行一次安装。项目和设定不会动。用 Claude Code 或 Codex 的话，叫它更新的那句也在 [INSTALL.md](INSTALL.md)。
 
 App 没有 Apple 开发者签名，所以要在自己的电脑上建。直接把建好的 App 传给别人，macOS 会挡。
 
