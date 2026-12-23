@@ -23,7 +23,12 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
   useEffect(() => {
     load()
     window.addEventListener('focus', load)
-    return () => window.removeEventListener('focus', load)
+    // the AI may open a project while this window sits beside the chat, never clicked
+    const every = setInterval(() => document.visibilityState === 'visible' && void api<HomeData>('home').then(setH).catch(() => {}), 3000)
+    return () => {
+      window.removeEventListener('focus', load)
+      clearInterval(every)
+    }
   }, [])
   return (
     <div className="home">
