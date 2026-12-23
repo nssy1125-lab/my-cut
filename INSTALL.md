@@ -14,7 +14,7 @@
 
 > 帮我更新 MY CUT：到我用户文件夹里的 my-cut，git pull，再按 INSTALL.md 的「更新」那段重新安装。
 
-你的项目和设定不会动。自己更新：[Mac](#更新mac) 或 [Windows](#更新windows)。
+更新好后，把 Claude 或 Codex 关掉再打开一次，它才会用到新版。你的项目和设定不会动。自己更新：[Mac](#更新mac) 或 [Windows](#更新windows)。
 
 **装好之后，接进对话（建议）：** 再贴这一句。以后在任何对话讲「帮我剪这条片」就可以，不用打开 MY CUT。
 
@@ -163,6 +163,7 @@ cd "$HOME\my-cut"; git pull; .\install.cmd
 | `command not found: brew` | 第 2 步最后的 `Next steps` 没有做。做完后开一个新的终端机窗口 |
 | `xcode-select` 跳出窗口要你安装 | 按安装，等它装完，再贴一次刚才那段 |
 | `MY CUT 正开着` | 按 ⌘Q 关掉 App（按红色叉叉不算），再运行一次 |
+| `MY CUT 还在做事` | 等导出或听写做完，再运行一次 |
 | `Node 太旧了` | `brew upgrade node` |
 | 下载到一半断掉 | 再运行一次同样的那一行，没问题 |
 | 影片导不进去 | `brew install ffmpeg`，再重开 App |
