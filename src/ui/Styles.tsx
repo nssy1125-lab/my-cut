@@ -17,6 +17,19 @@ export const SAY = '剪 MY CUT 里等着的片'
 /** 复制出去的多带一句：还没接 MCP 的 AI 也知道去哪里看怎么做 */
 const COPIED = `${SAY}。（没有 my-cut 工具的话，读我用户文件夹里 my-cut/AGENTS.md 的「等着的片」照做）`
 
+/** 鼠标移上去（或键盘走到）才从头播，移开停回那张封面 */
+function play(card: HTMLElement, on: boolean) {
+  const v = card.querySelector('video')
+  if (!v) return
+  if (on) {
+    v.currentTime = 0
+    void v.play().catch(() => {})
+  } else {
+    v.pause()
+    v.currentTime = 1
+  }
+}
+
 export function StylePicker({ title, note, go, close }: { title: string; note: string; go: (style: StyleCard) => Promise<void>; close: () => void }) {
   const [styles, setStyles] = useState<StyleCard[] | null>(null)
   const [on, setOn] = useState('')
@@ -40,11 +53,12 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
       <div className="dialog chooser" role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <p className="tip">{note}</p>
+        <p className="tip">鼠标移到卡片上看示范。</p>
         <div className="skins">
           {styles?.map((s) => (
-            <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s)}>
+            <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onPointerEnter={(e) => play(e.currentTarget, true)} onPointerLeave={(e) => play(e.currentTarget, false)} onFocus={(e) => play(e.currentTarget, true)} onBlur={(e) => play(e.currentTarget, false)} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s)}>
               <div className="sample">
-                {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}`} autoPlay loop muted playsInline /> : <span>{s.name}</span>}
+                {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}#t=1`} loop muted playsInline preload="metadata" /> : <span>{s.name}</span>}
               </div>
               <b>{s.name}</b>
               <small>{s.fit}</small>
