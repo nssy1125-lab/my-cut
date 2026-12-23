@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react'
 import type { Ask } from '../server/asks'
+import type { Needs } from '../shared/needs'
 import { api, q } from './api'
 import { Icon } from './icons'
 
-export interface StyleCard {
+export interface StyleCard extends Needs {
   id: string
   name: string
   fit: string
@@ -16,7 +17,7 @@ export const SAY = '剪 MY CUT 里等着的片'
 /** 复制出去的多带一句：还没接 MCP 的 AI 也知道去哪里看怎么做 */
 const COPIED = `${SAY}。（没有 my-cut 工具的话，读我用户文件夹里 my-cut/AGENTS.md 的「等着的片」照做）`
 
-export function StylePicker({ title, note, go, close }: { title: string; note: string; go: (style: string) => Promise<void>; close: () => void }) {
+export function StylePicker({ title, note, go, close }: { title: string; note: string; go: (style: StyleCard) => Promise<void>; close: () => void }) {
   const [styles, setStyles] = useState<StyleCard[] | null>(null)
   const [on, setOn] = useState('')
   const [busy, setBusy] = useState(false)
@@ -24,11 +25,11 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
   useEffect(() => {
     void api<{ styles: StyleCard[] }>('styles').then((r) => setStyles(r.styles), (e: Error) => setBad(e.message))
   }, [])
-  const start = async (id: string) => {
+  const start = async (style: StyleCard) => {
     setBusy(true)
     setBad('')
     try {
-      await go(id)
+      await go(style)
     } catch (e) {
       setBad((e as Error).message)
       setBusy(false)
@@ -41,12 +42,13 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
         <p className="tip">{note}</p>
         <div className="skins">
           {styles?.map((s) => (
-            <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s.id)}>
+            <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s)}>
               <div className="sample">
                 {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}`} autoPlay loop muted playsInline /> : <span>{s.name}</span>}
               </div>
               <b>{s.name}</b>
               <small>{s.fit}</small>
+              {s.need && <small className="need">要准备：{s.need}</small>}
             </button>
           ))}
         </div>
@@ -54,7 +56,7 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
         {bad && <p className="warn">{bad}</p>}
         <div className="buttons">
           <button autoFocus disabled={busy} onClick={close}>取消</button>
-          <button className="primary" disabled={!on || busy} onClick={() => void start(on)}>{busy ? '放片中…' : '就用这个'}</button>
+          <button className="primary" disabled={!on || busy} onClick={() => void start(styles!.find((s) => s.id === on)!)}>{busy ? '放片中…' : '就用这个'}</button>
         </div>
       </div>
     </div>
@@ -93,7 +95,8 @@ export function AskBar({ a, folder }: { a: Ask; folder: string }) {
   return (
     <div className={`askbar ${a.state}`}>
       <b>{askLabel(a)}</b>
-      <span>风格：{a.name}</span>
+      <span>{a.name}</span>
+      {a.input === 'clips' && a.state !== 'done' && <span>片段都收到了，时间轴空着是对的，AI 会排，不用自己拖。</span>}
       {a.state === 'waiting' && (
         <>
           <span>到 Claude Code 或 Codex 说：</span>

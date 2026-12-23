@@ -16,7 +16,7 @@ import { Refused } from './store'
 
 const run = promisify(execFile)
 
-const need = (name: string) => {
+export const need = (name: string) => {
   const t = tool(name)
   if (!t) throw new Refused(`找不到 ${name}。请先安装 ffmpeg（终端机：${HOW.ffmpeg}）`, 500)
   return t

@@ -4,7 +4,7 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -454,15 +454,24 @@ const commands: Record<string, () => Promise<void>> = {
       if (line.id !== a.line) continue
       const tl = lines.length > 1 || a.line !== lines[0].id ? a.line : ''
       const arg = /[\s&()'"]/.test(p.folder) ? JSON.stringify(p.folder) : p.folder
-      const speech = [...new Set(project.tracks.filter((t) => t.main).flatMap((t) => t.clips.flatMap((c) => (model.isMedia(c) ? [c.asset] : []))))]
-      const unheard: string[] = []
-      for (const id of speech) if (!(await readDerived(path.join(config().root, p.folder), id))?.words) unheard.push(id)
+      const at = path.join(config().root, p.folder)
+      const photos = (await readdir(path.join(at, 'photos')).catch(() => [] as string[])).filter((x) => !x.startsWith('.'))
+      const flagTl = tl ? ` --tl ${tl}` : ''
       say(`
 ${i + 1}. 项目「${p.folder}」${tl ? `，时间线 ${tl}（每个命令都加 --tl ${tl}，MCP 工具写 tl: "${tl}"）` : ''}，${a.state === 'doing' ? `做到「${a.step}」就停了，接着做` : '还没开始'}
-   风格「${a.name}」，做法在：${a.page}
-   影片已经在时间轴上了：不要开新项目，不要再 import。
+   ${a.name}，做法在：${a.page}`)
+      if (photos.length) say(`   他给的照片（还没排上时间线，照风格的做法用）在 ${path.join(at, 'photos')}：${photos.join('、')}`)
+      if (a.input === 'clips') {
+        say(`   这不是讲话片：不要听写，不要自己排主轨，不要 mycut new（项目已经开好，画面 ${project.width}x${project.height}）。
+   他的片段在 ${path.join(at, 'clips')}。照风格的做法看素材、写 plan.json、跑 make.mjs，看过画面，最后 mycut export ${arg}${flagTl}。导出了，App 才会显示「剪好了」。`)
+        continue
+      }
+      const speech = [...new Set(project.tracks.filter((t) => t.main).flatMap((t) => t.clips.flatMap((c) => (model.isMedia(c) ? [c.asset] : []))))]
+      const unheard: string[] = []
+      for (const id of speech) if (!(await readDerived(at, id))?.words) unheard.push(id)
+      say(`   ${a.input === 'voice' ? '录音已经做成黑画面影片排在时间轴上（做法里变黑画面那一步不用做）。' : '影片已经在时间轴上了。'}不要开新项目，不要再 import。
    ${unheard.length ? `先听写：${unheard.map((id) => `mycut transcribe ${arg} ${id}`).join('；')}（MCP 用 listen）` : tl ? '这是换风格：讲话已经剪好，直接照风格做字幕、卡片和声音。' : '已经听写好了。'}
-   接着照风格的做法剪完（改错字、拿掉讲错和重复的、去停顿、字幕、卡片），看过画面，最后 mycut export ${arg}${tl ? ` --tl ${tl}` : ''}。导出了，App 才会显示「剪好了」。`)
+   接着照风格的做法剪完（改错字、拿掉讲错和重复的、去停顿、字幕、卡片），看过画面，最后 mycut export ${arg}${flagTl}。导出了，App 才会显示「剪好了」。`)
     }
   },
   async clean() {

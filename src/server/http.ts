@@ -11,6 +11,8 @@ import { execFile } from 'node:child_process'
 import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, viewOf, type CutFile } from '../shared/lines'
 import { check, duration, insert, q, type Project } from '../shared/model'
 import { addAsk, asks, dropAsk, listStyles, restyle } from './asks'
+import { intake } from './intake'
+import { count, kindOf, lacking } from '../shared/needs'
 import { finish, saveReplay, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
@@ -24,7 +26,6 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.ttf': 'font/ttf', '.otf': 'font/otf',
 }
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|gif|mp3|wav|m4a|aac|flac|ogg|aiff?|png|jpe?g|webp|heic)$/i
-const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 
 async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache = 'no-cache') {
   const s = await stat(file).catch(() => null)
@@ -69,7 +70,7 @@ export interface ServerOptions {
   /** the built pages */
   ui: string
   /** in the app: native dialogs */
-  pickFiles?: (video?: boolean) => Promise<string[]>
+  pickFiles?: () => Promise<string[]>
   pickFolder?: () => Promise<string | null>
   /** in the app: move a folder to the Trash, where it can be taken back */
   trash?: (dir: string) => Promise<void>
@@ -135,13 +136,13 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       case 'POST pick-folder':
         return json({ path: (await o.pickFolder?.()) ?? null })
       case 'POST pick-files':
-        return json({ paths: (await o.pickFiles?.((await body<{ video?: boolean }>(req)).video)) ?? [] })
+        return json({ paths: (await o.pickFiles?.()) ?? [] })
       case 'POST projects': {
         const b = await body<{ name: string; width?: number; height?: number; fps?: number }>(req)
         return json({ folder: path.relative(config().root, await create(b.name ?? '', b)) }, 201)
       }
       case 'GET styles':
-        return json({ styles: (await listStyles()).map(({ id, name, fit, demo }) => ({ id, name, fit, demo: !!demo })) })
+        return json({ styles: (await listStyles()).map(({ page: _, demo, ...x }) => ({ ...x, demo: !!demo })) })
       case 'GET style-demo': {
         const s = (await listStyles()).find((x) => x.id === u.searchParams.get('id'))
         if (!s?.demo) throw new Refused('没有示范', 404)
@@ -156,8 +157,15 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         const style = (await listStyles()).find((x) => x.id === b.style)
         if (!style) throw new Refused('没有装这个风格', 404)
         if (b.from !== undefined) {
+          const was = asks(d).find((x) => x.line === b.from)?.input ?? 'talk'
+          if (style.input === 'clips' || was === 'clips') throw new Refused(`「${style.input === 'clips' ? style.name : '这个项目'}」用的是另一种材料，请回首页重新拖进来`)
+          if (style.input === 'talk' && was === 'voice') throw new Refused('这个项目只有录音，没有你的画面，换不了讲话片的风格')
           const r = await rearrange(d, (f) => {
             if (!linesOf(f).some((l) => l.id === b.from)) throw new Refused('没有这条时间线', 404)
+            if (`${viewOf(f, b.from!).width}x${viewOf(f, b.from!).height}` !== style.size) throw new Refused('这个风格的画面尺寸不一样，请回首页重新拖进来')
+            const photos = Object.values(f.assets).filter((a) => a.kind === 'image').length
+            const no = lacking(style, { video: 1, audio: 0, image: photos })
+            if (no) throw new Refused(no)
             const x = restyle(f, b.from!, style.name)
             if (!viewOf(x.file, x.line.id).tracks.some((t) => t.main && t.clips.length)) throw new Refused('这条时间线上还没有影片')
             return { file: x.file, line: x.line.id }
@@ -166,13 +174,12 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
           emit(d, 'saved', { etag: r.etag, by: '' })
           return json({ line: r.line.id })
         }
-        if (!Array.isArray(b.paths) || !b.paths.length) throw new Refused('没有选影片')
-        if (!b.paths.every((x) => VIDEO.test(x))) throw new Refused('这里只能放影片')
-        const added = []
-        for (const f of b.paths) added.push({ ...(await assetFor(d, path.resolve(f))), speech: true })
+        if (!Array.isArray(b.paths) || !b.paths.length) throw new Refused('没有选档案')
+        if (!b.paths.every((x) => kindOf(x))) throw new Refused('这里只能放影片、录音和照片')
+        const no = lacking(style, count(b.paths))
+        if (no) throw new Refused(no)
         const { project, etag, line } = await read(d)
-        let p: Project = { ...project, assets: { ...project.assets, ...Object.fromEntries(added.map((a) => [a.id, a])) } }
-        for (const a of added) p = insert(p, 'main', { id: `main-${a.id}`, type: 'media', asset: a.id, start: duration(p), in: 0, dur: q(p, a.dur! - 0.05) })
+        const p = await intake(d, project, style, b.paths)
         const bad = check(p)
         if (bad.length) throw new Refused(bad.join('；'))
         await write(d, p, etag, line.id)

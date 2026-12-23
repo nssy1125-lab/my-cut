@@ -31,7 +31,7 @@ describe('styles', () => {
 })
 
 describe('asks', () => {
-  const style = { id: 'g', name: '绿色大字', fit: '', page: '/x/README.md' }
+  const style = { id: 'g', name: '绿色大字', fit: '', page: '/x/README.md', input: 'talk' as const, size: '1080x1920' }
   it('waits, moves on, and is done', async () => {
     const d = tmp()
     await noteStep(d, '1', '上字幕')

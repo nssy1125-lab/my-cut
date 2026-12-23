@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { rename } from './os'
 import { newProject } from '../shared/model'
 import { addLine, viewOf, type CutFile, type Line } from '../shared/lines'
+import type { Input, Needs } from '../shared/needs'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -16,7 +17,7 @@ const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const styleFolders = () =>
   process.env.MYCUT_STYLES ? [process.env.MYCUT_STYLES] : [path.join(os.homedir(), 'my-cut', 'styles'), path.join(os.homedir(), 'MY CUT', 'styles'), path.join(APP, 'styles')]
 
-export interface Style {
+export interface Style extends Needs {
   id: string
   name: string
   /** 一句适合什么片 */
@@ -24,6 +25,22 @@ export interface Style {
   /** 给 AI 读的做法 */
   page: string
   demo?: string
+}
+
+/** 风格包里的 style.json；没有就当讲话片、直的 */
+export function needsOf(json: string): Needs {
+  let x: Partial<Needs> = {}
+  try {
+    x = JSON.parse(json.replace(/^\uFEFF/, '')) as Partial<Needs>
+  } catch {
+    // 没有或写坏了都照默认
+  }
+  return {
+    input: x?.input === 'voice' || x?.input === 'clips' ? x.input : 'talk',
+    size: /^\d{3,4}x\d{3,4}$/.test(x?.size ?? '') ? x.size! : '1080x1920',
+    ...(typeof x?.need === 'string' ? { need: x.need } : {}),
+    ...(x?.min ? { min: x.min } : {}),
+  }
 }
 
 /** README 的第一行是名字；「适合…」那一句是说明 */
@@ -48,7 +65,7 @@ export async function listStyles(folders = styleFolders()): Promise<Style[]> {
       const s = styleOf(d.name, await readFile(page, 'utf8').catch(() => ''))
       if (!s) continue
       const demo = ['demo.mp4', 'demo.webm'].map((x) => path.join(f, d.name, x)).find((x) => existsSync(x))
-      found.set(d.name, { id: d.name, ...s, page, demo })
+      found.set(d.name, { id: d.name, ...s, ...needsOf(await readFile(path.join(f, d.name, 'style.json'), 'utf8').catch(() => '')), page, demo })
     }
   const nr = (s: Style) => Number(/\d+/.exec(s.name)?.[0] ?? 999)
   return [...found.values()].sort((a, b) => nr(a) - nr(b) || a.name.localeCompare(b.name, 'zh'))
@@ -62,6 +79,8 @@ export interface Ask {
   name: string
   page: string
   state: 'waiting' | 'doing' | 'done'
+  /** 材料是哪一种；旧的没写就是讲话片 */
+  input?: Input
   /** 最近做到哪里 */
   step?: string
   asked: string
@@ -87,7 +106,7 @@ async function save(dir: string, list: Ask[]): Promise<void> {
 }
 export async function addAsk(dir: string, line: string, s: Style): Promise<Ask> {
   const now = new Date().toISOString()
-  const a: Ask = { line, style: s.id, name: s.name, page: s.page, state: 'waiting', asked: now, at: now }
+  const a: Ask = { line, style: s.id, name: s.name, page: s.page, input: s.input, state: 'waiting', asked: now, at: now }
   await save(dir, [...asks(dir).filter((x) => x.line !== line), a])
   return a
 }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { fileUrl } from '../engine/player'
 import { api, ApiError, q, type Home as HomeData, type ProjectInfo } from './api'
-import { askLabel, StylePicker } from './Styles'
+import { askLabel, StylePicker, type StyleCard } from './Styles'
+import { count, kindOf, lacking } from '../shared/needs'
 import { SIZES } from '../shared/lines'
 import { Icon } from './icons'
 
@@ -14,16 +15,27 @@ const ago = (t: number) => {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
 }
 
-const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 const nameOf = (f: File | string) => (typeof f === 'string' ? f.split(/[\\/]/).at(-1)! : f.name)
 
-/** a new project with these films on it, waiting for the AI; gives back its folder */
-async function give(films: (File | string)[], style: string): Promise<string> {
-  const base = nameOf(films[0]).replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 60) || '新的片'
+/** what was put in, in a line */
+function summary(films: (File | string)[]): string {
+  if (films.length <= 3) return films.map(nameOf).join('、')
+  const n = count(films.map(nameOf))
+  return [n.video && `${n.video} 段影片`, n.audio && `${n.audio} 段录音`, n.image && `${n.image} 张照片`].filter(Boolean).join('、')
+}
+
+/** a new project with these files on it, waiting for the AI; gives back its folder */
+async function give(films: (File | string)[], style: StyleCard): Promise<string> {
+  // said before anything is made: a wrong kind of material leaves no project behind
+  const no = lacking(style, count(films.map(nameOf)))
+  if (no) throw new Error(no)
+  const [width, height] = style.size.split('x').map(Number)
+  const first = films.find((f) => kindOf(nameOf(f)) !== 'image') ?? films[0]
+  const base = nameOf(first).replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 60) || '新的片'
   let folder = ''
   for (let i = 1; !folder; i++) {
     try {
-      folder = (await api<{ folder: string }>('projects', { json: { name: i > 1 ? `${base} ${i}` : base } })).folder
+      folder = (await api<{ folder: string }>('projects', { json: { name: i > 1 ? `${base} ${i}` : base, width, height } })).folder
     } catch (e) {
       if (!(e instanceof ApiError && /已经有/.test(e.message) && i < 50)) throw e
     }
@@ -35,7 +47,7 @@ async function give(films: (File | string)[], style: string): Promise<string> {
     // in a browser there is no path: the file itself goes into the project
     paths.push(on || (await api<{ path: string }>(`upload?p=${q(folder)}&name=${q((f as File).name)}`, { method: 'PUT', body: f as File })).path)
   }
-  await api(`ask?p=${q(folder)}`, { json: { style, paths } })
+  await api(`ask?p=${q(folder)}`, { json: { style: style.id, paths } })
   return folder
 }
 
@@ -50,14 +62,15 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
   const [over, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const take = (list: File[]) => {
-    const videos = list.filter((f) => VIDEO.test(f.name))
-    setBad(videos.length ? '' : '这里只能放影片（mp4、mov 这类）')
-    if (videos.length) setFilms(videos)
+    const media = list.filter((f) => kindOf(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }))
+    setBad(media.length ? '' : '这里只能放影片、录音和照片')
+    if (media.length) setFilms(media)
   }
   const choose = async () => {
     if (!h?.native) return input.current?.click()
-    const { paths } = await api<{ paths: string[] }>('pick-files', { json: { video: true } })
-    if (paths.length) setFilms(paths)
+    const { paths } = await api<{ paths: string[] }>('pick-files', { method: 'POST' })
+    const media = paths.filter(kindOf)
+    if (media.length) setFilms(media)
   }
   const load = () => void api<HomeData>('home').then(setH).catch((e: Error) => setBad(e.message))
   useEffect(() => {
@@ -89,17 +102,17 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       <div className={over ? 'give over' : 'give'}>
         <Icon n="film" size={26} />
         <div>
-          <b>把影片拖进来，选一个风格，AI 照着剪</b>
-          <small>几段影片会照顺序接在一起。原片不会被改。</small>
+          <b>把影片、录音、照片拖进来，选一个风格，AI 照着剪</b>
+          <small>几段影片会照档名顺序接在一起。原档不会被改。</small>
         </div>
-        <button className="primary" onClick={() => void choose()}>选影片</button>
-        <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = '' }} />
+        <button className="primary" onClick={() => void choose()}>选档案</button>
+        <input ref={input} type="file" accept="video/*,audio/*,image/*,.heic,.mkv" multiple hidden onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = '' }} />
       </div>
       <div className="cards">
         {h?.projects.map((p) => <Card key={p.folder} p={p} open={() => open(p.folder)} drop={h.native ? () => setDropping(p) : undefined} />)}
       </div>
       {h && !h.projects.length && <p className="tip">还没有项目。</p>}
-      {films && <StylePicker title="这条片要什么风格？" note={films.map((f) => nameOf(f)).join('、')} close={() => setFilms(null)} go={async (style) => open(await give(films, style))} />}
+      {films && <StylePicker title="这条片要什么风格？" note={summary(films)} close={() => setFilms(null)} go={async (style) => open(await give(films, style))} />}
       {making && <NewProject close={() => setMaking(false)} made={open} />}
       {dropping && <Drop p={dropping} close={() => { setDropping(null); load() }} />}
       {settings && h && <Settings h={h} close={() => { setSettings(false); load() }} />}

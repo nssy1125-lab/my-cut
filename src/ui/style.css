@@ -611,3 +611,4 @@ svg.curve.flat { aspect-ratio: 2; }
 .askbar.waiting b, .askbar.doing b { color: var(--key); }
 .askbar .dim { color: var(--dim); }
 .askbar code, .dialog code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; -webkit-user-select: text; user-select: text; font-size: 13px; }
+.skin small.need { margin-top: 4px; color: var(--key); }

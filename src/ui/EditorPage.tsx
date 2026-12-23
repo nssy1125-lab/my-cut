@@ -598,7 +598,7 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
           close={() => setRestyling(false)}
           go={async (style) => {
             await ed.flush()
-            const r = await api<{ line: string }>(`ask?p=${q(ed.folder)}`, { json: { style, from: line } })
+            const r = await api<{ line: string }>(`ask?p=${q(ed.folder)}`, { json: { style: style.id, from: line } })
             setRestyling(false)
             await ed.go(r.line)
           }}
