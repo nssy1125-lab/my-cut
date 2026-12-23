@@ -469,6 +469,7 @@ ${i + 1}. 项目「${p.folder}」${tl ? `，时间线 ${tl}（每个命令都加
       const speech = [...new Set(project.tracks.filter((t) => t.main).flatMap((t) => t.clips.flatMap((c) => (model.isMedia(c) ? [c.asset] : []))))]
       const unheard: string[] = []
       for (const id of speech) if (!(await readDerived(at, id))?.words) unheard.push(id)
+      if (a.input !== 'voice' && speech.length > 1) say(`   时间轴上有 ${speech.length} 段影片，他可能连配画面的片段也一起拖了：听写后，不是他在讲话的从主轨拿掉，当 B-roll 照风格的做法用。`)
       say(`   ${a.input === 'voice' ? '录音已经做成黑画面影片排在时间轴上（做法里变黑画面那一步不用做）。' : '影片已经在时间轴上了。'}不要开新项目，不要再 import。
    ${unheard.length ? `先听写：${unheard.map((id) => `mycut transcribe ${arg} ${id}`).join('；')}（MCP 用 listen）` : tl ? '这是换风格：讲话已经剪好，直接照风格做字幕、卡片和声音。' : '已经听写好了。'}
    接着照风格的做法剪完（改错字、拿掉讲错和重复的、去停顿、字幕、卡片），看过画面，最后 mycut export ${arg}${flagTl}。导出了，App 才会显示「剪好了」。`)
