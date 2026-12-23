@@ -4,6 +4,8 @@
 
 ## 他要你剪片
 
+有 `my-cut` 的 MCP 工具（`start`、`cut`、`captions`……）就用那个，照它自己的说明做，下面的命令不用看。没有才用下面的。
+
 1. 先读 [EDITOR_GUIDE.md](EDITOR_GUIDE.md)。
 2. 用 `mycut` 命令改项目。找不到这个命令，就在这个文件夹用 `node dist/cli.mjs`，后面写的一样。`dist` 也没有，就是还没装，先帮他装（看下面）。
 3. 项目在哪里、叫什么：`mycut list`。他只给了一支影片，就用 `mycut new` 开一个新项目。
@@ -19,6 +21,14 @@
 ## 他还没装
 
 Mac 跑 `./install.sh`，Windows 跑 `cmd /c install.cmd`。前面要有什么、卡住怎么办在 [INSTALL.md](INSTALL.md)。要密码、要他按允许的地方，停下来给他自己做。装完告诉他 App 在哪里打开（Mac 在「应用程序」，Windows 在桌面）。第一次打开要选放项目的文件夹；他想直接在这里开始，就问他放哪里，用 `mycut config --root <文件夹>`。
+
+## 他要接 MCP（在任何对话都可以叫你剪）
+
+接了之后，他在哪个文件夹、Claude 桌面 App 或 Codex，讲一句「帮我剪这条片」就可以，不用打开 MY CUT。
+
+1. 跑 `mycut mcp --how`，它会印出 Claude Code、Codex、Claude 桌面 App 各自要加的东西，路径已经填好。
+2. 先告诉他你会改哪一个设定，他同意了才加。只加 `my-cut` 这一个，别的设定不要动。
+3. 请他把 AI 关掉再开，说「看一下我的剪辑项目」。看得到就好了。
 
 ## 他要在你这里看到剪辑界面
 

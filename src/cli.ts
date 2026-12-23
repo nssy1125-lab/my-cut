@@ -14,6 +14,7 @@ import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, tran
 import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write } from './server/store'
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
 import type { Asset, Project, Word } from './shared/model'
+import { serveMcp } from './mcp'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完整路径）
@@ -51,6 +52,9 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 整理
   mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
 
+接给 AI（MCP）
+  mycut mcp --how                          怎么接 Claude Code、Codex、Claude 桌面 App
+
 设定
   mycut config [--root 文件夹] [--library 名字=文件夹=music|sfx|video]… [--fonts 文件夹]…
 `
@@ -58,7 +62,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head'])
+const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head', 'how'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -433,6 +437,7 @@ const commands: Record<string, () => Promise<void>> = {
     if (gone.length) fail(`这些原文件找不到，清掉就救不回来了：${gone.map((a) => a.name).join('、')}`)
     say(`清出 ${((await clean(dir)) / 1e9).toFixed(2)} GB`)
   },
+  mcp: () => serveMcp(!!flag('how')),
   async config() {
     const patch: Parameters<typeof saveConfig>[0] = {}
     if (flag('root')) patch.root = path.resolve(flag('root')!)

@@ -6,6 +6,7 @@ asar: false
 files:
   - dist/**
   - styles/**
+  - EDITOR_GUIDE.md
   - package.json
   - "!node_modules"
 electronLanguages: [zh_CN, en]

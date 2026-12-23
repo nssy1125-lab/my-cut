@@ -16,6 +16,10 @@
 
 你的项目和设定不会动。自己更新：[Mac](#更新mac) 或 [Windows](#更新windows)。
 
+**装好之后，接进对话（建议）：** 再贴这一句。以后在任何对话讲「帮我剪这条片」就可以，不用打开 MY CUT。
+
+> 帮我把 MY CUT 的 MCP 接上：到我用户文件夹里的 my-cut，照 AGENTS.md 做。
+
 想自己来：[Mac](#mac) 或 [Windows](#windows)。
 
 # Mac
