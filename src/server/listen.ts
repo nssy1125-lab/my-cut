@@ -24,6 +24,23 @@ json.dump({"segments": [{"words": [{"word": w.word, "start": w.start, "end": w.e
 
 export const canListen = () => !!tool('uv')
 
+export const NO_VOICE = '这条片没有声音（或听不到讲话），没有写逐字稿。如果它是配画面的片段，当 B-roll 用；如果本来应该有声音，看一下是不是给错了档案。'
+
+// Given silence or music, Whisper writes lines it picked up from video sites' subtitles
+const MADE_UP = [
+  /(请|請)?不吝(点赞|點贊)(订阅|訂閱)?(转发|轉發)?(打赏|打賞)?支持?(明镜|明鏡)?(与|與)?(点点|點點)?(栏目|欄目)?/g,
+  /(中文)?字幕(由)?Amaraorg社[区區群](提供)?/gi,
+  /(中文)?字幕(志愿者|志願者)[\u4e00-\u9fff]{0,4}/g,
+  /(优优独播剧场|優優獨播劇場)(YoYoTelevisionSeriesExclusive)?/gi,
+]
+/** true when all that was "heard" is such a line */
+export function madeUp(words: string[]): boolean {
+  let left = words.join('').replace(/[\s,.!?:;，。、！？：；—\-]/g, '')
+  const before = left.length
+  for (const m of MADE_UP) left = left.replace(m, '')
+  return left.length < before && !left.replace(/(谢谢|謝謝|感谢|感謝)(观看|觀看|收看)/g, '')
+}
+
 /** base.wav in, the words of it out */
 export async function listen(base: string, language: string): Promise<{ word: string; start: number; end: number }[]> {
   const uv = tool('uv')

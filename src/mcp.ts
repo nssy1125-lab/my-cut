@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { NO_VOICE } from './server/listen'
 import { readDerived, setWords } from './server/media'
 import { ENV, MAC, tool, WIN } from './server/os'
 import { FILE, inside, projectDir, read, Refused, write, libraries } from './server/store'
@@ -165,12 +166,26 @@ async function start({ videos, name, lang }: Args) {
 async function hear(a: Args, tell: Tell) {
   const dir = projectDir(a.project as string)
   const { project: p } = await read(dir)
+  const silent: string[] = []
+  let heard = 0
   for (const x of Object.values(p.assets)) {
-    if (!x.speech || (await readDerived(dir, x.id))?.words) continue
+    if (!x.speech) continue
+    if ((await readDerived(dir, x.id))?.words) {
+      heard++
+      continue
+    }
     tell(`听写 ${x.name}，第一次用要先下载语音模型，会久一点`)
-    await mycut(['transcribe', a.project as string, x.id, ...(a.lang ? ['--lang', String(a.lang)] : [])], () => {})
+    try {
+      await mycut(['transcribe', a.project as string, x.id, ...(a.lang ? ['--lang', String(a.lang)] : [])], () => {})
+      heard++
+    } catch (e) {
+      // one silent clip among talking ones is B-roll, not a reason to stop
+      if (!(e as Error).message.includes(NO_VOICE)) throw e
+      silent.push(x.name)
+    }
   }
-  return `项目「${a.project}」听写好了。逐字稿（成片的秒数）：\n${await mycut(['words', a.project as string])}\n\n接着：错字用 fix_words，讲错重来的用 cut，然后 remove_pauses，最后 captions。`
+  if (silent.length && !heard) throw new Refused(`${silent.join('、')}：${NO_VOICE}`)
+  return `${silent.length ? `这几段没有声音，没有逐字稿：${silent.join('、')}。配画面的当 B-roll；本来该有声音的，问他是不是给错档案。\n` : ''}项目「${a.project}」听写好了。逐字稿（成片的秒数）：\n${await mycut(['words', a.project as string])}\n\n接着：错字用 fix_words，讲错重来的用 cut，然后 remove_pauses，最后 captions。`
 }
 
 const units = (t: string) => t.match(/[A-Za-z0-9.'’%+#&@-]+[,，。]?|[^\s][,，。]?/gu) ?? []

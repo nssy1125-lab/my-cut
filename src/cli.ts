@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as model from './shared/model'
 import { cardJob, type Card } from './server/cards'
+import { answer } from './server/child'
 import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
 import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write, libraries } from './server/store'
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
@@ -18,7 +19,7 @@ import { serveMcp } from './mcp'
 import { asks, noteStep } from './server/asks'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完整路径）
+const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完整路径要在项目文件夹里面）
 
 看
   mycut list                               所有项目
@@ -114,6 +115,12 @@ async function derivedOf(dir: string, p: Project): Promise<Record<string, Derive
 }
 const wordsOf = (d: Record<string, Derived>) => Object.fromEntries(Object.entries(d).flatMap(([id, x]) => (x.words ? [[id, x.words] as const] : [])))
 
+/** why there is nothing to read: not listened to yet, or listened to and nobody speaks */
+async function noWords(dir: string, p: Project): Promise<string> {
+  const used = p.tracks.find((t) => t.main)?.clips ?? []
+  const heard = await Promise.all(used.map(async (c) => !!(c.type === 'media' && (await readDerived(dir, c.asset))?.words)))
+  return heard.length && heard.every(Boolean) ? '逐字稿是空的：听写过了，这条片里听不到讲话，不用再听写。' : '主轨道还没有逐字稿（mycut transcribe）'
+}
 /** change and save, refusing a result that is worse than before */
 async function edit(dir: string, f: (p: Project) => Project | Promise<Project>): Promise<{ before: Project; project: Project; etag: string }> {
   for (let i = 0; ; i++) {
@@ -131,6 +138,7 @@ async function edit(dir: string, f: (p: Project) => Project | Promise<Project>):
 }
 const changed = (r: { before: Project; project: Project; etag: string }) => say(`已存（${model.duration(r.before).toFixed(2)} 秒 → ${model.duration(r.project).toFixed(2)} 秒），etag ${r.etag}`)
 
+const JOBS: Record<string, string> = { export: '导出', stills: '截画面', covered: '检查画面', cards: '做卡片' }
 /** filming needs the app's own browser */
 async function app<T>(job: object): Promise<T> {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'mycut-'))
@@ -143,15 +151,10 @@ async function app<T>(job: object): Promise<T> {
     // in a file: Windows has no room for a long command line
     const arg = `--cli=${path.join(tmp, 'job.json')}`
     await writeFile(path.join(tmp, 'job.json'), JSON.stringify({ tl: flag('tl'), ...job, result }))
-    await new Promise<void>((ok, no) => {
-      const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
-      c.stderr.on('data', (b: Buffer) => {
-        for (const l of b.toString().split('\n')) if (/^\d+%/.test(l)) note(l)
-      })
-      c.on('error', no)
-      c.on('close', () => ok())
-    })
-    const r = JSON.parse(await readFile(result, 'utf8').catch(() => '{"ok":false,"error":"App 没有回应"}')) as { ok: boolean; error?: string }
+    const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const what = JOBS[(job as { do: string }).do] ?? 'App '
+    const said = await answer(c, result, { what, onLine: (l) => /^\d+%/.test(l) && note(l) })
+    const r = JSON.parse(said ?? '{"ok":false,"error":"App 没有回应"}') as { ok: boolean; error?: string }
     if (!r.ok) fail(r.error ?? '失败')
     return r as T
   } finally {
@@ -244,7 +247,7 @@ const commands: Record<string, () => Promise<void>> = {
     }
     const all = model.spoken(p, wordsOf(Object.fromEntries(await Promise.all(Object.keys(p.assets).map(async (id) => [id, (await readDerived(dir, id)) ?? { state: 'error' }] as [string, Derived])))))
     if (flag('json')) return say(JSON.stringify(all))
-    if (!all.length) say('主轨道还没有逐字稿（mycut transcribe）')
+    if (!all.length) say(await noWords(dir, p))
     line(all.map((w) => ({ w: w.w, a: w.ts, b: w.te })))
   },
   async check() {
@@ -280,7 +283,7 @@ const commands: Record<string, () => Promise<void>> = {
     note('听写中（1 分钟的片大约半分钟）…')
     const words = await transcribe(dir, a, () => {}, flag('lang') ?? 'zh')
     await update(dir, (x) => ({ ...x, assets: { ...x.assets, [a.id]: { ...x.assets[a.id], speech: true } } }))
-    say(`${words.length} 个词。看内容：mycut words ${rest[1]} --asset ${a.id}`)
+    say(words.length ? `${words.length} 个词。看内容：mycut words ${rest[1]} --asset ${a.id}` : '听写完了，但是听不到讲话，逐字稿是空的。')
   },
   async 'set-words'() {
     const dir = dirOf(rest[1])
@@ -316,7 +319,7 @@ const commands: Record<string, () => Promise<void>> = {
     let n = 0
     const r = await edit(dir, async (p) => {
       const all = model.spoken(p, wordsOf(await derivedOf(dir, p)))
-      if (!all.length) fail('主轨道还没有逐字稿（mycut transcribe）')
+      if (!all.length) fail(await noWords(dir, p))
       const clips = model.captionsFromWords(p, all, num(flag('max'), 9))
       n = clips.length
       const track = p.tracks.find((t) => t.kind === 'text' && t.id === 'captions') ?? p.tracks.find((t) => t.kind === 'text') ?? fail('没有文字轨道')

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { uid, type Asset, type Project, type Word } from '../shared/model'
 import { bakeKey, filters, FILTERS, type Baked } from '../shared/voice'
-import { listen } from './listen'
+import { listen, madeUp, NO_VOICE } from './listen'
 import { deep, deepFrames, picture, PLAY_VERSION } from './picture'
 import { ENV, HOW, MAC, rename, tool } from './os'
 import { Refused } from './store'
@@ -196,7 +196,9 @@ async function loudness(flac: string): Promise<{ peaks: number[]; rms: number[] 
 export async function measure(file: string): Promise<{ lufs: number; peak: number }> {
   const log = await ffmpeg(['-i', file, '-vn', '-af', 'ebur128=peak=true', '-f', 'null', '-'])
   const sum = log.slice(log.lastIndexOf('Summary:'))
-  return { lufs: Number(sum.match(/I:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70, peak: Number(sum.match(/Peak:\s+(-?[\d.]+|-inf)/)?.[1] ?? -70) || -70 }
+  // a peak of exactly 0.0 is a number, "-inf" is not
+  const num = (v = '') => (v && Number.isFinite(Number(v)) ? Number(v) : -70)
+  return { lufs: num(sum.match(/I:\s+(-?[\d.]+|-inf)/)?.[1]), peak: num(sum.match(/Peak:\s+(-?[\d.]+|-inf)/)?.[1]) }
 }
 
 const STRIP_H = 72
@@ -440,7 +442,11 @@ export async function transcribe(dir: string, a: Asset, tell: (d: Derived) => vo
   const base = path.join(derivedDir(dir), `whisper-${a.id}`)
   try {
     await ffmpeg(['-i', path.join(dir, d.audio), '-ac', '1', '-ar', '16000', `${base}.wav`])
+    // silence gets "heard" as whole sentences nobody said
+    const sound = await measure(`${base}.wav`)
+    if (sound.lufs <= -55 && sound.peak < -40) throw new Refused(NO_VOICE)
     const raw = (await listen(base, language)).filter((w) => w.word.trim()).map((w) => ({ w: w.word, s: w.start, e: Math.max(w.end, w.start + 0.04) }))
+    if (madeUp(raw.map((w) => w.w))) throw new Refused(NO_VOICE)
     const words = refine(wholeWords(raw), d.rms ?? [])
     hearing.delete(key)
     // the picture may have got ready in the meantime
