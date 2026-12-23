@@ -26,7 +26,7 @@ function play(card: HTMLElement, on: boolean) {
     void v.play().catch(() => {})
   } else {
     v.pause()
-    v.currentTime = 1
+    v.currentTime = 0
   }
 }
 
@@ -58,7 +58,7 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
           {styles?.map((s) => (
             <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onPointerEnter={(e) => play(e.currentTarget, true)} onPointerLeave={(e) => play(e.currentTarget, false)} onFocus={(e) => play(e.currentTarget, true)} onBlur={(e) => play(e.currentTarget, false)} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s)}>
               <div className="sample">
-                {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}#t=1`} loop muted playsInline preload="metadata" /> : <span>{s.name}</span>}
+                {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}#t=0.01`} loop muted playsInline preload="metadata" /> : <span>{s.name}</span>}
               </div>
               <b>{s.name}</b>
               <small>{s.fit}</small>
