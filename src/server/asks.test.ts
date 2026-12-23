@@ -5,13 +5,15 @@ import { describe, expect, it } from 'vitest'
 import { newProject, insert } from '../shared/model'
 import { linesOf, viewOf, type CutFile } from '../shared/lines'
 import { addAsk, asks, dropAsk, listStyles, noteStep, restyle, styleOf } from './asks'
+import { sourceOf } from './media'
 
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), 'mycut-asks-'))
 
 describe('styles', () => {
   it('takes the name and the line saying what it suits', () => {
     expect(styleOf('x', '# 绿色大字\n\n深绿底。适合**讲工具**的片。\n\n## 做法')).toEqual({ name: '绿色大字', fit: '适合讲工具的片' })
-    expect(styleOf('x', '# 剪辑风格 2：黑底\n\n教学短片用的整套风格。\n')?.name).toBe('剪辑风格 2')
+    expect(styleOf('x', '# 剪辑风格 2：黑底、青柠色\n\n教学短片用的整套风格。\n')?.name).toBe('剪辑风格 2')
+    expect(styleOf('x', '# 风格 1：精简口播\n')?.name).toBe('风格 1：精简口播')
     expect(styleOf('x', '没有标题')).toBeUndefined()
   })
   it('lists only installed ones, his own copy first', async () => {
@@ -56,5 +58,15 @@ describe('asks', () => {
     expect(now.tracks.flatMap((t) => t.clips.map((c) => c.id))).toHaveLength(1)
     expect(now.tracks.find((t) => t.main)!.clips[0]).not.toHaveProperty('scale')
     expect(JSON.stringify(viewOf(x.file, linesOf(x.file)[0].id).tracks)).toBe(before)
+  })
+})
+
+describe('renamed built-in songs', () => {
+  it('still plays in a project that has the old file name', () => {
+    const music = path.join(tmp(), 'music')
+    mkdirSync(music)
+    writeFileSync(path.join(music, 'Eat 120bpm.mp3'), '')
+    expect(sourceOf('/', { path: path.join(music, 'Eat 96bpm.mp3') } as never)).toBe(path.join(music, 'Eat 120bpm.mp3'))
+    expect(sourceOf('/', { path: '/his/own/Eat 96bpm.mp3' } as never)).toBe(path.resolve('/his/own/Eat 96bpm.mp3'))
   })
 })

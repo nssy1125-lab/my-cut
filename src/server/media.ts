@@ -142,7 +142,13 @@ export interface Derived {
 
 export const derivedDir = (dir: string) => path.join(dir, '.cut', 'media')
 const sidecar = (dir: string, id: string) => path.join(derivedDir(dir), `${id}.json`)
-export const sourceOf = (dir: string, a: Asset) => path.resolve(dir, a.path)
+/** built-in songs that had the wrong speed in their file name: a project that already uses one still finds it */
+const RENAMED: Record<string, string> = { 'Eat 96bpm.mp3': 'Eat 120bpm.mp3', 'Make Money 129bpm.mp3': 'Make Money 97bpm.mp3', 'Bouncing 117bpm.mp3': 'Bouncing 120bpm.mp3' }
+export function sourceOf(dir: string, a: Asset): string {
+  const p = path.resolve(dir, a.path)
+  const now = RENAMED[path.basename(p)]
+  return now && path.basename(path.dirname(p)) === 'music' && !existsSync(p) ? path.join(path.dirname(p), now) : p
+}
 
 export async function readDerived(dir: string, id: string): Promise<Derived | null> {
   try {

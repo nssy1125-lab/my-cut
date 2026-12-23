@@ -30,7 +30,9 @@ export interface Style {
 export function styleOf(id: string, readme: string): { name: string; fit: string } | undefined {
   const title = /^# +(.+)$/m.exec(readme)?.[1].trim()
   if (!title) return
-  const name = title.split(/[：:]/)[0].trim()
+  // 「风格 1：精简口播」整个是名字；冒号后面是一串形容的（黑底、青柠色…）就只要前面
+  const [head, ...rest] = title.split(/[：:]/)
+  const name = rest.join('：').includes('、') ? head.trim() : title
   const intro = readme.slice(readme.indexOf(title) + title.length).split(/\n(?:##|---|>)/)[0].replace(/\*\*/g, '')
   const lines = intro.split(/(?<=。)|\n/).map((s) => s.trim()).filter(Boolean)
   const fit = (lines.find((s) => s.startsWith('适合')) ?? lines.find((s) => s.includes('适合')) ?? lines[0] ?? '').replace(/。$/, '')
@@ -48,7 +50,8 @@ export async function listStyles(folders = styleFolders()): Promise<Style[]> {
       const demo = ['demo.mp4', 'demo.webm'].map((x) => path.join(f, d.name, x)).find((x) => existsSync(x))
       found.set(d.name, { id: d.name, ...s, page, demo })
     }
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }))
+  const nr = (s: Style) => Number(/\d+/.exec(s.name)?.[0] ?? 999)
+  return [...found.values()].sort((a, b) => nr(a) - nr(b) || a.name.localeCompare(b.name, 'zh'))
 }
 
 // ---------- 排队 ----------
