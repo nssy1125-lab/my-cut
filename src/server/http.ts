@@ -16,7 +16,7 @@ import { canListen } from './listen'
 import { assetFor, deepRead, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
 import { baked } from '../shared/voice'
 import { HOW, MAC, rename, tool, WIN } from './os'
-import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write } from './store'
+import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write, libraries } from './store'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.wasm': 'application/wasm', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -127,7 +127,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
     const route = `${get ? 'GET' : req.method} ${at.slice(5)}`
     switch (route) {
       case 'GET home':
-        return json({ app: 'my-cut', config: config(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
+        return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
       case 'POST config':
         return json(await saveConfig(await body(req)))
       case 'POST pick-folder':
@@ -306,7 +306,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         return json({ ok: true })
       }
       case 'GET library': {
-        const l = config().libraries.find((x) => x.id === u.searchParams.get('id'))
+        const l = libraries().find((x) => x.id === u.searchParams.get('id'))
         if (!l) throw new Refused('没有这个资料夹', 404)
         const out: { file: string; name: string }[] = []
         const walk = async (d: string, depth: number) => {
@@ -322,7 +322,7 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       }
       case 'GET library-file': {
         const f = path.resolve(u.searchParams.get('f') ?? '')
-        if (!config().libraries.some((l) => inside(path.resolve(l.path), f)) || !MEDIA.test(f)) throw new Refused('不能看这个文件', 403)
+        if (!libraries().some((l) => inside(path.resolve(l.path), f)) || !MEDIA.test(f)) throw new Refused('不能看这个文件', 403)
         return sendFile(req, res, f)
       }
       case 'GET fonts':

@@ -11,7 +11,7 @@ import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { readDerived, setWords } from './server/media'
 import { ENV, MAC, tool, WIN } from './server/os'
-import { FILE, inside, projectDir, read, Refused, write } from './server/store'
+import { FILE, inside, projectDir, read, Refused, write, libraries } from './server/store'
 import { end, type Word } from './shared/model'
 
 const cliFile = fileURLToPath(import.meta.url)
@@ -263,6 +263,13 @@ async function guide({ topic }: Args) {
     const more = await stylesIn([path.join(at, 'styles'), home('~/my-cut/styles'), home('~/MY CUT/styles')])
     return `风格 2：本来就有，看 guide 的 style-2。\n${more.size ? `${[...more].map(([n, f]) => `${n}：先读 ${f}`).join('\n')}\n\n这些照它自己的 README 做，里面的命令用你的终端机工具跑。第一次用，先做「给 AI：第一次」那一段。你没有终端机工具，就告诉他要在 Claude Code 或 Codex 里做。` : '没有装别的风格。他讲的风格不在这里，就请他先到学员页下载，放进 my-cut 的 styles 文件夹。'}`
   }
+  if (topic === 'sounds') {
+    const all = await Promise.all(libraries().filter((l) => l.kind !== 'video').map(async (l) => {
+      const files = (await readdir(l.path, { recursive: true }).catch(() => [])).filter((f) => /\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(f)).sort()
+      return files.length ? `${l.kind === 'music' ? '音乐' : '音效'}「${l.name}」，在 ${l.path}\n${files.slice(0, 200).map((f) => `- ${f}`).join('\n')}` : ''
+    }))
+    return `${all.filter(Boolean).join('\n\n') || '还没有音乐和音效。请他把自己的档案给你。'}\n\n用 add_media 放，file 写完整路径。他自己的先用，没有才用内建的。音乐会自动调到讲话听得清楚，gain 不用写。音效：大字出来一个 pop，换画面一个 swoosh 或 shutter，riser 一条片一次，最高点对准第一次换画面（内建的那个最高点在第 2 秒，所以早 2 秒放）；普通字幕不要放音效。放了哪几个，告诉他。`
+  }
   if (topic === 'all') return readFile(path.join(at, 'EDITOR_GUIDE.md'), 'utf8')
   const t = await readFile(path.join(at, 'styles', 'style-2', 'README.md'), 'utf8')
   // the page is written for the terminal; here the steps are the tools
@@ -272,6 +279,7 @@ async function guide({ topic }: Args) {
 3. words（every_word: true）看每个字的秒数，想好哪几句配哪张卡片，一次过用 cards 放。卡片的图片写完整路径。
 4. look_at 看每张卡片的中间和结尾：字对不对、有没有盖住脸或字幕、出现时他是不是正在讲这个。
 5. 要改，同一个 id 再放一次。要删，用 change_item，编号是 card- 加上那个 id，remove: true。
+6. 画面都对了，用 add_sounds 放音效和音乐。之后再改卡片，就再用一次。
 
 几个预设：title 有黑底，要露出人就写 bg: false；step 的 word 是英文单字，他没讲就不要写；cta 不写 name 会显示 you；cta 后面不够 3 秒，就放到片尾为止，告诉他下次讲完多停两秒才关机。看不懂的卡片就不要用。
 
@@ -324,7 +332,8 @@ const TOOLS: Tool[] = [
       await rm(tmp, { recursive: true, force: true })
     }
   }))],
-  ['add_media', '放 B-roll、截图、音乐或音效。只用主人给你的档案，不要自己去下载。那个时间有别的东西，会放到最近的空位，看它回你的秒数。', { ...P, file: s('完整路径'), type: { type: 'string', enum: ['picture', 'music', 'sfx'], description: 'picture 是盖在人上面的影片或图片' }, at: n('成片第几秒开始，不写是 0'), dur: n('放几秒。音乐不写就放到完'), from: n('从素材第几秒开始'), gain: n('大小声，dB'), whole: yes('整张图都看得到，旁边补模糊。横的截图用'), sound: yes('留着影片自己的声音，预设是静音'), zoom: n('慢慢推近到几倍，预设 1.05，不要动就写 1') }, ['project', 'file', 'type'], EDIT, add],
+  ['add_media', '放 B-roll、截图、音乐或音效。只用主人给你的档案，或 guide 的 sounds 里的，不要自己去下载。那个时间有别的东西，会放到最近的空位，看它回你的秒数。', { ...P, file: s('完整路径'), type: { type: 'string', enum: ['picture', 'music', 'sfx'], description: 'picture 是盖在人上面的影片或图片' }, at: n('成片第几秒开始，不写是 0'), dur: n('放几秒。音乐不写就放到完'), from: n('从素材第几秒开始'), gain: n('大小声，dB'), whole: yes('整张图都看得到，旁边补模糊。横的截图用'), sound: yes('留着影片自己的声音，预设是静音'), zoom: n('慢慢推近到几倍，预设 1.05，不要动就写 1') }, ['project', 'file', 'type'], EDIT, add],
+  ['add_sounds', '自动放好整条片的音效和音乐：换画面、B-roll、卡片、大字各配什么声音，都照内建的规则，会叠层，不会盖住讲话。剪好、字幕、卡片、B-roll 都放完才用，改了画面就再用一次，会重新放。先用主人自己的音效，没有才用内建的。结尾会多 3 秒黑，留音乐的回声。时间轴上已经有别的音乐，就只放音效。', { project: P.project, song: s('指定歌，写歌名的一部分'), no_tail: yes('不要结尾那 3 秒黑') }, ['project'], EDIT, (a) => long('放音效', (tell) => change(a, () => mycut(['sound', a.project as string, ...(a.song ? ['--song', String(a.song)] : []), ...(a.no_tail ? ['--no-tail'] : [])], tell)))],
   ['add_title', '放大字、小标签或结尾关键字。只写主人讲过的，不要自己编数字和功能。', { ...P, text: s('内容，可以换行。结尾关键字就写关键字'), at: n('成片第几秒'), dur: n('几秒'), kind: { type: 'string', enum: ['title', 'label', 'cta'], description: '不写是 title' }, highlight: s('要变色的词，跟内容一字不差'), sub: s('下面的小字；cta 是上面的小字') }, ['project', 'text', 'at', 'dur'], EDIT, (a) => long('放大字', () => change(a, async () => {
     const id = `ai-${Math.random().toString(36).slice(2, 8)}`
     const r = await script(a, `const t = p.tracks.find((t) => t.id === 'titles') ?? p.tracks.filter((t) => t.kind === 'text').at(-1)\nif (!t) throw new Error('没有文字轨道')\nreturn m.insert(p, t.id, { id: d.id, type: 'text', style: d.kind ?? 'title', text: d.text, ...(d.highlight ? { hl: d.highlight } : {}), ...(d.sub ? { sub: d.sub } : {}), start: d.at, dur: d.dur })`, { ...a, id })
@@ -361,7 +370,7 @@ return m.patchClip(p, [d.id], (c) => { const o = { ...c }; for (const k of ['gai
     if (!process.env.MYCUT_NO_OPEN) spawn(MAC ? 'open' : WIN ? 'explorer.exe' : 'xdg-open', [f], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
     return `打开了：${f}`
   }],
-  ['guide', '详细做法。style-2 是风格 2 和动效卡片怎么写，styles 是他装了哪些别的风格、在哪里，all 是全部剪辑规矩。', { topic: { type: 'string', enum: ['style-2', 'styles', 'all'] } }, ['topic'], LOOK, guide],
+  ['guide', '详细做法。style-2 是风格 2 和动效卡片怎么写，styles 是他装了哪些别的风格、在哪里，sounds 是有哪些音乐和音效可以放，all 是全部剪辑规矩。', { topic: { type: 'string', enum: ['style-2', 'styles', 'sounds', 'all'] } }, ['topic'], LOOK, guide],
 ]
 
 const INSTRUCTIONS = `MY CUT 是主人自己电脑里的剪辑工具。他多半不会剪片，也不会写程式：他在这个对话里讲，你从头做到完，不用叫他打开任何 App。用他的语言回答，讲结果，不讲程式和工具名字。
@@ -370,7 +379,7 @@ const INSTRUCTIONS = `MY CUT 是主人自己电脑里的剪辑工具。他多半
 1. start。逐字稿来了，先用 fix_words 改明显的错字。
 2. 找讲错重来的：重复的半句、讲到一半重来的，留最后那次完整的，一次过 cut。不确定是讲错还是故意重复，留着，等下告诉他。
 3. remove_pauses，然后 captions。他说用风格 2，先看 guide 的 style-2，照里面做；说别的风格名字，先看 guide 的 styles。
-4. B-roll、音乐、大字：他有给档案或有讲才加。
+4. B-roll、大字：他有给档案或有讲才加。音乐和音效：画面都放好以后，用 add_sounds 一次过自动放好；用别的风格剪的，那个风格会自己放，不用再叫一次。他说不要就不放。想换一首、多加一个，才看 guide 的 sounds 用 add_media。
 5. look_at 看几张，再 check，有问题自己修好。画面里没有人、是黑的、或跟他讲的对不上，先告诉他是不是给错档案。
 6. export，然后 play：成片会在他的电脑上打开。截图他在对话里不一定看得到，所以不要叫他看截图。
 7. 用几句话讲：几秒剪到几秒、剪掉哪几句、加了什么、哪里不确定。听不清楚的人名、品牌、关键字在这里一次过问。

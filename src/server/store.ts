@@ -4,10 +4,11 @@
 // (the window and Claude) cannot overwrite each other unnoticed.
 
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { rename, WIN } from './os'
 import { findLine, linesOf, putView, usedIn, viewOf, type CutFile, type Line } from '../shared/lines'
 import { allStyles, check, duration, newProject, type Project } from '../shared/model'
@@ -41,6 +42,18 @@ export function config(): Config {
     return base
   }
 }
+
+/** the music and sounds that come with the app; kept out of config.json, so a moved or updated app still finds them */
+const SOUNDS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sounds')
+export function builtin(at = SOUNDS): Library[] {
+  const all: Library[] = [
+    { id: 'mycut-music', name: '内建音乐', path: path.join(at, 'music'), kind: 'music' },
+    { id: 'mycut-sfx', name: '内建音效', path: path.join(at, 'sfx'), kind: 'sfx' },
+  ]
+  return all.filter((l) => existsSync(l.path) && readdirSync(l.path).some((f) => /\.(mp3|m4a|wav)$/i.test(f)))
+}
+/** his own folders first, then what comes with the app */
+export const libraries = () => [...config().libraries, ...builtin()]
 
 export async function saveConfig(patch: Partial<Config>): Promise<Config> {
   const next = { ...config(), ...patch }

@@ -6,6 +6,7 @@ asar: false
 files:
   - dist/**
   - styles/**
+  - sounds/**
   - EDITOR_GUIDE.md
   - package.json
   - "!node_modules"

@@ -2,7 +2,7 @@
 // the same functions and the same save check as the window, and a window that has
 // the project open shows the change at once.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as model from './shared/model'
 import { cardJob, type Card } from './server/cards'
 import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
-import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write } from './server/store'
+import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write, libraries } from './server/store'
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
 import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
@@ -42,6 +42,7 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
   mycut captions <项目> [--max 9]                    用逐字稿重出整条字幕（取代字幕轨）
   mycut look <项目> [default|style-2]                换整套文字样式；不写就列出有哪些
   mycut cards <项目> <cards.json>                    做动效卡片放上时间轴（写法：styles/style-2/README.md）
+  mycut sound <项目> [--song 歌名的一部分] [--style 风格] [--no-tail]   自己放好音效和音乐：看有什么卡片、大字、B-roll，先用他自己的，没有才用内建的；再跑一次就是重新放
   mycut run <项目> <script.mjs>                      用程序改：export default (p, m, ctx) => 新项目
                                                      m = 编辑函数（insert、move、trim、patchClip…），ctx.words、ctx.asset(名字)
   mycut write <项目> <cut.json> --base <etag>        整份换掉（etag 看 show 第一行）
@@ -385,6 +386,15 @@ const commands: Record<string, () => Promise<void>> = {
     for (const [i, c] of list.entries()) say(`${sec(model.q(project, c.at))}–${sec(model.q(project, c.at) + jobs[i].frames / project.fps)}  card-${c.id}  ${c.type}`)
     changed(r)
   },
+  async sound() {
+    const dir = dirOf(rest[1])
+    if (flag('tl')) fail('自动放音效只做第 1 条时间线')
+    const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sounds', 'auto', 'sound.mjs')
+    const more = [['bgm', 'song'], ['style', 'style']].flatMap(([to, from]) => (flag(from) ? [`--${to}`, flag(from)!] : []))
+    const r = spawnSync(process.execPath, [script, dir, ...more, ...(flag('no-tail') ? ['--no-tail'] : [])], { encoding: 'utf8', windowsHide: true, env: { ...process.env, MYCUT_CLI: fileURLToPath(import.meta.url) } })
+    if (r.status) fail((r.stderr || r.stdout || String(r.error)).trim().replace(/^✗ /, ''))
+    say(r.stdout.trim())
+  },
   async run() {
     const dir = dirOf(rest[1])
     const script = (await import(pathToFileURL(path.resolve(rest[2] ?? fail('要写 script.mjs'))).href)) as { default: (p: Project, m: typeof model, ctx: object) => Project | Promise<Project> }
@@ -448,7 +458,8 @@ const commands: Record<string, () => Promise<void>> = {
         return { id: `l${i + 1}`, name, path: path.resolve(p), kind: kind as 'music' }
       })
     if (flags.has('fonts')) patch.fonts = flags.get('fonts')!.map((f) => path.resolve(f))
-    say(JSON.stringify(Object.keys(patch).length ? await saveConfig(patch) : config(), null, 2))
+    if (Object.keys(patch).length) await saveConfig(patch)
+    say(JSON.stringify({ ...config(), libraries: libraries() }, null, 2))
   },
 }
 

@@ -103,7 +103,7 @@ function Browse({ ed, native, kinds }: { ed: Editor; native: boolean; kinds: Lib
   const [find, setFind] = useState('')
   const [drop, setDrop] = useState(false)
   const sound = kinds[0] !== 'video'
-  useEffect(() => void api<{ config: { libraries: Lib[] } }>('home').then((h) => setLibs(h.config.libraries.filter((l) => kinds.includes(l.kind)))).catch(() => setLibs([])), [])
+  useEffect(() => void api<{ libraries: Lib[] }>('home').then((h) => setLibs(h.libraries.filter((l) => kinds.includes(l.kind)))).catch(() => setLibs([])), [])
   const lib = libs?.find((l) => l.id === at) ?? (sound && !at ? libs?.[0] : undefined)
   const mine = Object.values(p.assets).filter((a) => !sound || a.kind === 'audio')
   const shown = mine.filter((a) => a.name.toLowerCase().includes(find.trim().toLowerCase()))
