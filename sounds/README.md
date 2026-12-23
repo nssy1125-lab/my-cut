@@ -4,7 +4,7 @@
 
 ## 音乐
 
-六首都是 HoliznaCC0 做的，用 CC0 1.0 放出来：可以商用，可以改，不用写名字。档名后面是速度。声音调到差不多大，档案压小了，别的没有改。
+这六首是 HoliznaCC0 做的，用 CC0 1.0 放出来：可以商用，可以改，不用写名字。档名后面是速度。声音调到差不多大，档案压小了，别的没有改。
 
 | 歌 | 哪里来 |
 |---|---|
@@ -14,6 +14,8 @@
 | Bouncing | https://opengameart.org/content/happy-pop-electronic-collection |
 
 CC0 1.0：https://creativecommons.org/publicdomain/zero/1.0/deed.zh
+
+Street Groove、Street Scratch：自己做的，用开源的 ACE-Step 1.5（MIT 授权）。可以商用，不用写名字。
 
 发到 IG 或 FB 以后，平台还是有机会认错歌。真的被静音，就在那边申诉，附上上面的链接。
 
