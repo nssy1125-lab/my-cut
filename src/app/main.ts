@@ -35,7 +35,11 @@ async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
   w.webContents.on('console-message', (e) => log?.(e.message))
   try {
     await w.loadURL(`http://127.0.0.1:${port}/?render=1`)
-    return (await w.webContents.executeJavaScript(`window.mycut.${call}`)) as T
+    // what fails over there is carried back as words: not every error survives the trip, and
+    // one that arrived empty once left the job waiting for good
+    const r = (await w.webContents.executeJavaScript(`window.mycut.${call}.then((v) => ({ v }), (e) => ({ e: String(e?.message || e?.name || e) }))`)) as { v: T; e?: string }
+    if (r.e !== undefined) throw new Error(/decod/i.test(r.e) ? `有一段影片解不开（档案可能坏了，或格式很特别），换个格式存一次再放进来：${r.e}` : r.e)
+    return r.v
   } finally {
     w.destroy()
   }
@@ -178,7 +182,7 @@ async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: s
       reply = { ok: true, files }
     }
   } catch (e) {
-    reply = { ok: false, error: (e as Error).message.replace(/^Error: /, '') }
+    reply = { ok: false, error: String((e as Error | undefined)?.message || e || '画面处理失败').replace(/^Error: /, '') }
   }
   await writeFile(j.result, JSON.stringify(reply))
   app.exit(0)
