@@ -62,6 +62,12 @@ async function film(j: CardJob) {
     await w.webContents.executeJavaScript(`(async () => {
       await document.fonts.ready
       await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
+      // start them all over: one that ran out while the pictures were read (a single frame of
+      // someone cut out of the film) is no longer listed, and would never show
+      const off = document.head.appendChild(document.createElement('style'))
+      off.textContent = '*,*::before,*::after{animation-name:none!important}'
+      document.body.offsetWidth
+      off.remove()
       const all = document.getAnimations()
       all.forEach((a) => a.pause())
       window.seek = (ms) => { for (const a of all) a.currentTime = ms }
