@@ -291,6 +291,7 @@ const EDIT = { readOnlyHint: false, destructiveHint: false, openWorldHint: false
 type Tool = [string, string, Record<string, object>, string[], object, (a: Args) => unknown]
 const TOOLS: Tool[] = [
   ['list', '主人有哪些剪辑项目。', {}, [], LOOK, () => mycut(['list'])],
+  ['waiting', '主人在 MY CUT App 里拖进去、选了风格、等你剪的片。他说「剪 MY CUT 里等着的片」就先用这个，照它回的一条一条做。', {}, [], LOOK, () => mycut(['queue'])],
   ['start', '开始剪一条新的片：开项目、放进影片、听写，给你逐字稿。几段影片照顺序写，会接在一起。原片不会被改。', { videos: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20, description: '影片的完整路径' }, name: s('项目名字，不写就用影片的名字'), lang: s('讲什么语言，中文不用写，英文写 en') }, ['videos'], EDIT, start],
   ['listen', '听写还没有逐字稿的影片。主人自己在 App 开的项目，或 start 中途卡住，用这个接着做。', { project: P.project, lang: s('英文写 en') }, ['project'], EDIT, (a) => long('听写', (tell) => hear(a, tell))],
   ['wait', '等一件还没做完的事。工具说「还在做」就用这个，一直等到有结果。', { job: s('工具给你的编号') }, ['job'], LOOK, (a) => patience(a.job as string)],
@@ -333,7 +334,7 @@ const TOOLS: Tool[] = [
     }
   }))],
   ['add_media', '放 B-roll、截图、音乐或音效。只用主人给你的档案，或 guide 的 sounds 里的，不要自己去下载。那个时间有别的东西，会放到最近的空位，看它回你的秒数。', { ...P, file: s('完整路径'), type: { type: 'string', enum: ['picture', 'music', 'sfx'], description: 'picture 是盖在人上面的影片或图片' }, at: n('成片第几秒开始，不写是 0'), dur: n('放几秒。音乐不写就放到完'), from: n('从素材第几秒开始'), gain: n('大小声，dB'), whole: yes('整张图都看得到，旁边补模糊。横的截图用'), sound: yes('留着影片自己的声音，预设是静音'), zoom: n('慢慢推近到几倍，预设 1.05，不要动就写 1') }, ['project', 'file', 'type'], EDIT, add],
-  ['add_sounds', '自动放好整条片的音效和音乐：换画面、B-roll、卡片、大字各配什么声音，都照内建的规则，会叠层，不会盖住讲话。剪好、字幕、卡片、B-roll 都放完才用，改了画面就再用一次，会重新放。先用主人自己的音效，没有才用内建的。结尾会多 3 秒黑，留音乐的回声。时间轴上已经有别的音乐，就只放音效。', { project: P.project, song: s('指定歌，写歌名的一部分'), no_tail: yes('不要结尾那 3 秒黑') }, ['project'], EDIT, (a) => long('放音效', (tell) => change(a, () => mycut(['sound', a.project as string, ...(a.song ? ['--song', String(a.song)] : []), ...(a.no_tail ? ['--no-tail'] : [])], tell)))],
+  ['add_sounds', '自动放好整条片的音效和音乐：换画面、B-roll、卡片、大字各配什么声音，都照内建的规则，会叠层，不会盖住讲话。剪好、字幕、卡片、B-roll 都放完才用，改了画面就再用一次，会重新放。先用主人自己的音效，没有才用内建的。结尾会多 3 秒黑，留音乐的回声。时间轴上已经有别的音乐，就只放音效。', { ...P, song: s('指定歌，写歌名的一部分'), no_tail: yes('不要结尾那 3 秒黑') }, ['project'], EDIT, (a) => long('放音效', (tell) => change(a, () => mycut(['sound', a.project as string, ...(a.song ? ['--song', String(a.song)] : []), ...(a.no_tail ? ['--no-tail'] : []), ...tlOf(a)], tell)))],
   ['add_title', '放大字、小标签或结尾关键字。只写主人讲过的，不要自己编数字和功能。', { ...P, text: s('内容，可以换行。结尾关键字就写关键字'), at: n('成片第几秒'), dur: n('几秒'), kind: { type: 'string', enum: ['title', 'label', 'cta'], description: '不写是 title' }, highlight: s('要变色的词，跟内容一字不差'), sub: s('下面的小字；cta 是上面的小字') }, ['project', 'text', 'at', 'dur'], EDIT, (a) => long('放大字', () => change(a, async () => {
     const id = `ai-${Math.random().toString(36).slice(2, 8)}`
     const r = await script(a, `const t = p.tracks.find((t) => t.id === 'titles') ?? p.tracks.filter((t) => t.kind === 'text').at(-1)\nif (!t) throw new Error('没有文字轨道')\nreturn m.insert(p, t.id, { id: d.id, type: 'text', style: d.kind ?? 'title', text: d.text, ...(d.highlight ? { hl: d.highlight } : {}), ...(d.sub ? { sub: d.sub } : {}), start: d.at, dur: d.dur })`, { ...a, id })
@@ -374,6 +375,8 @@ return m.patchClip(p, [d.id], (c) => { const o = { ...c }; for (const k of ['gai
 ]
 
 const INSTRUCTIONS = `MY CUT 是主人自己电脑里的剪辑工具。他多半不会剪片，也不会写程式：他在这个对话里讲，你从头做到完，不用叫他打开任何 App。用他的语言回答，讲结果，不讲程式和工具名字。
+
+他说「剪 MY CUT 里等着的片」：先用 waiting，照它列的项目和风格做（影片已经放好，不要用 start），风格的做法读它给的那个档案。
 
 他给一条片说「帮我剪」，就照这个顺序做到底，中间不用一直问：
 1. start。逐字稿来了，先用 fix_words 改明显的错字。

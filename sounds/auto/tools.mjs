@@ -33,12 +33,12 @@ export function mycut(args, o = {}) {
 }
 
 /** 打开一个项目：给它的文件夹 */
-export function open(dir, tl) {
+export function open(dir, tl = process.env.MYCUT_TL) {
   if (!existsSync(path.join(dir, 'cut.json'))) stop(`${dir} 里没有 cut.json。计划档要放在 MY CUT 的项目文件夹里（mycut show <项目> 第二行就是）`)
   return JSON.parse(mycut(['show', dir, '--json', ...(tl ? ['--tl', tl] : [])])).project
 }
 /** 用 jobs.mjs 里的一个动作改项目 */
-export function job(dir, what, data = {}, tl) {
+export function job(dir, what, data = {}, tl = process.env.MYCUT_TL) {
   const f = path.join(work(dir), `job-${process.pid}.json`)
   writeFileSync(f, JSON.stringify({ what, ...data }))
   try { return mycut(['run', dir, path.join(HERE, 'jobs.mjs'), ...(tl ? ['--tl', tl] : [])], { env: { STYLE_JOB: f } }) } finally { rmSync(f, { force: true }) }

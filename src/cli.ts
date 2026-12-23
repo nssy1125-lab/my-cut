@@ -15,6 +15,7 @@ import { config, create, list, projectDir, read as readLine, rearrange, Refused,
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
 import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
+import { asks, noteStep } from './server/asks'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完整路径）
@@ -52,6 +53,9 @@ const HELP = `mycut：MY CUT 的命令行（项目可以写文件夹名字或完
 
 整理
   mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
+
+等 AI 剪的片（在 App 里拖片进来、选了风格的）
+  mycut queue                              有哪几条在等、各要怎么剪
 
 接给 AI（MCP）
   mycut mcp --how                          怎么接 Claude Code、Codex、Claude 桌面 App
@@ -388,10 +392,9 @@ const commands: Record<string, () => Promise<void>> = {
   },
   async sound() {
     const dir = dirOf(rest[1])
-    if (flag('tl')) fail('自动放音效只做第 1 条时间线')
     const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sounds', 'auto', 'sound.mjs')
     const more = [['bgm', 'song'], ['style', 'style']].flatMap(([to, from]) => (flag(from) ? [`--${to}`, flag(from)!] : []))
-    const r = spawnSync(process.execPath, [script, dir, ...more, ...(flag('no-tail') ? ['--no-tail'] : [])], { encoding: 'utf8', windowsHide: true, env: { ...process.env, MYCUT_CLI: fileURLToPath(import.meta.url) } })
+    const r = spawnSync(process.execPath, [script, dir, ...more, ...(flag('no-tail') ? ['--no-tail'] : [])], { encoding: 'utf8', windowsHide: true, env: { ...process.env, MYCUT_CLI: fileURLToPath(import.meta.url), MYCUT_TL: flag('tl') ? (await read(dir)).line.id : '' } })
     if (r.status) fail((r.stderr || r.stdout || String(r.error)).trim().replace(/^✗ /, ''))
     say(r.stdout.trim())
   },
@@ -439,6 +442,28 @@ const commands: Record<string, () => Promise<void>> = {
     })
     for (const f of r.files) say(`${f.what}  ${f.path}  ${(f.bytes / 1e6).toFixed(1)} MB${f.lufs === undefined ? '' : `  ${f.lufs} LUFS  最高 ${f.peak} dB`}`)
     for (const w of r.warnings) say(`⚠ ${w}`)
+    await noteStep(dir, (await read(dir)).line.id, '剪好了', { done: true, out: r.files[0]?.path })
+  },
+  async queue() {
+    const all = (await list()).flatMap((p) => asks(path.join(config().root, p.folder)).filter((a) => a.state !== 'done').map((a) => ({ p, a })))
+    if (!all.length) return say('没有在等的片。要剪新的：在 MY CUT 首页把影片拖进去、选风格。')
+    all.sort((x, y) => x.a.asked.localeCompare(y.a.asked))
+    say(`有 ${all.length} 条在等你剪（先做第 1 条，做完一条再做下一条）：`)
+    for (const [i, { p, a }] of all.entries()) {
+      const { project, lines, line } = await readLine(path.join(config().root, p.folder), a.line).catch(() => readLine(path.join(config().root, p.folder)))
+      if (line.id !== a.line) continue
+      const tl = lines.length > 1 || a.line !== lines[0].id ? a.line : ''
+      const arg = /[\s&()'"]/.test(p.folder) ? JSON.stringify(p.folder) : p.folder
+      const speech = [...new Set(project.tracks.filter((t) => t.main).flatMap((t) => t.clips.flatMap((c) => (model.isMedia(c) ? [c.asset] : []))))]
+      const unheard: string[] = []
+      for (const id of speech) if (!(await readDerived(path.join(config().root, p.folder), id))?.words) unheard.push(id)
+      say(`
+${i + 1}. 项目「${p.folder}」${tl ? `，时间线 ${tl}（每个命令都加 --tl ${tl}，MCP 工具写 tl: "${tl}"）` : ''}，${a.state === 'doing' ? `做到「${a.step}」就停了，接着做` : '还没开始'}
+   风格「${a.name}」，做法在：${a.page}
+   影片已经在时间轴上了：不要开新项目，不要再 import。
+   ${unheard.length ? `先听写：${unheard.map((id) => `mycut transcribe ${arg} ${id}`).join('；')}（MCP 用 listen）` : tl ? '这是换风格：讲话已经剪好，直接照风格做字幕、卡片和声音。' : '已经听写好了。'}
+   接着照风格的做法剪完（改错字、拿掉讲错和重复的、去停顿、字幕、卡片），看过画面，最后 mycut export ${arg}${tl ? ` --tl ${tl}` : ''}。导出了，App 才会显示「剪好了」。`)
+    }
   },
   async clean() {
     const dir = dirOf(rest[1])
@@ -463,12 +488,21 @@ const commands: Record<string, () => Promise<void>> = {
   },
 }
 
+/** what the window shows while a film that was asked for is being cut */
+const STEPS: Record<string, string> = { transcribe: '听写好了', 'set-words': '改错字', cut: '剪掉讲错的', pauses: '去停顿', captions: '上字幕', look: '换字幕样子', cards: '做卡片', run: '调整画面', sound: '放音效和音乐', snapshot: '检查画面', check: '出片前检查' }
+async function progress(name: string): Promise<void> {
+  if (!STEPS[name] || !rest[1]) return
+  const dir = dirOf(rest[1])
+  // looking does not make a finished film unfinished
+  await noteStep(dir, (await read(dir)).line.id, STEPS[name], { keepDone: name === 'snapshot' || name === 'check' })
+}
+
 const cmd = commands[rest[0]]
 if (!cmd || flag('help')) {
   say(HELP)
   process.exitCode = rest[0] && !cmd ? 1 : 0
 } else
-  cmd().catch((e: Error) => {
+  cmd().then(() => progress(rest[0])).catch((e: Error) => {
     note(e instanceof Refused ? `✗ ${e.message}` : `✗ ${e.stack}`)
     process.exitCode = 1
   })

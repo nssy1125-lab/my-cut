@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fileUrl } from '../engine/player'
-import { api, type Home as HomeData, type ProjectInfo } from './api'
+import { api, ApiError, q, type Home as HomeData, type ProjectInfo } from './api'
+import { askLabel, StylePicker } from './Styles'
 import { SIZES } from '../shared/lines'
 import { Icon } from './icons'
 
@@ -13,12 +14,51 @@ const ago = (t: number) => {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
 }
 
+const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
+const nameOf = (f: File | string) => (typeof f === 'string' ? f.split(/[\\/]/).at(-1)! : f.name)
+
+/** a new project with these films on it, waiting for the AI; gives back its folder */
+async function give(films: (File | string)[], style: string): Promise<string> {
+  const base = nameOf(films[0]).replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 60) || '新的片'
+  let folder = ''
+  for (let i = 1; !folder; i++) {
+    try {
+      folder = (await api<{ folder: string }>('projects', { json: { name: i > 1 ? `${base} ${i}` : base } })).folder
+    } catch (e) {
+      if (!(e instanceof ApiError && /已经有/.test(e.message) && i < 50)) throw e
+    }
+  }
+  const native = (window as unknown as { mycutApp?: { pathOf: (f: File) => string } }).mycutApp
+  const paths: string[] = []
+  for (const f of films) {
+    const on = typeof f === 'string' ? f : native?.pathOf(f)
+    // in a browser there is no path: the file itself goes into the project
+    paths.push(on || (await api<{ path: string }>(`upload?p=${q(folder)}&name=${q((f as File).name)}`, { method: 'PUT', body: f as File })).path)
+  }
+  await api(`ask?p=${q(folder)}`, { json: { style, paths } })
+  return folder
+}
+
 export function Home({ open, error }: { open: (folder: string) => void; error: string }) {
   const [h, setH] = useState<HomeData | null>(null)
   const [bad, setBad] = useState(error)
   const [making, setMaking] = useState(false)
   const [settings, setSettings] = useState(false)
   const [dropping, setDropping] = useState<ProjectInfo | null>(null)
+  /** films put in here to be cut in a style: paths from the app's dialog, or dropped files */
+  const [films, setFilms] = useState<(File | string)[] | null>(null)
+  const [over, setOver] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const take = (list: File[]) => {
+    const videos = list.filter((f) => VIDEO.test(f.name))
+    setBad(videos.length ? '' : '这里只能放影片（mp4、mov 这类）')
+    if (videos.length) setFilms(videos)
+  }
+  const choose = async () => {
+    if (!h?.native) return input.current?.click()
+    const { paths } = await api<{ paths: string[] }>('pick-files', { json: { video: true } })
+    if (paths.length) setFilms(paths)
+  }
   const load = () => void api<HomeData>('home').then(setH).catch((e: Error) => setBad(e.message))
   useEffect(() => {
     load()
@@ -31,7 +71,12 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
     }
   }, [])
   return (
-    <div className="home">
+    <div
+      className="home"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); take([...e.dataTransfer.files]) }}
+    >
       <header>
         <h1>MY CUT</h1>
         <div>
@@ -41,15 +86,20 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       </header>
       {bad && <p className="warn">{bad}</p>}
       {h && !h.tools.ffmpeg && <p className="warn">这台电脑还没有 ffmpeg，影片处理不了。打开「终端机」，贴上 <code>{h.tools.how.ffmpeg}</code> 按 Enter，装好后重新打开 MY CUT。</p>}
+      <div className={over ? 'give over' : 'give'}>
+        <Icon n="film" size={26} />
+        <div>
+          <b>把影片拖进来，选一个风格，AI 照着剪</b>
+          <small>几段影片会照顺序接在一起。原片不会被改。</small>
+        </div>
+        <button className="primary" onClick={() => void choose()}>选影片</button>
+        <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = '' }} />
+      </div>
       <div className="cards">
         {h?.projects.map((p) => <Card key={p.folder} p={p} open={() => open(p.folder)} drop={h.native ? () => setDropping(p) : undefined} />)}
       </div>
-      {h && !h.projects.length && (
-        <div className="none">
-          <p>还没有项目。</p>
-          <button className="primary" onClick={() => setMaking(true)}>开一个新项目</button>
-        </div>
-      )}
+      {h && !h.projects.length && <p className="tip">还没有项目。</p>}
+      {films && <StylePicker title="这条片要什么风格？" note={films.map((f) => nameOf(f)).join('、')} close={() => setFilms(null)} go={async (style) => open(await give(films, style))} />}
       {making && <NewProject close={() => setMaking(false)} made={open} />}
       {dropping && <Drop p={dropping} close={() => { setDropping(null); load() }} />}
       {settings && h && <Settings h={h} close={() => { setSettings(false); load() }} />}
@@ -65,6 +115,7 @@ function Card({ p, open, drop }: { p: ProjectInfo; open: () => void; drop?: () =
         {p.poster ? <img src={`${fileUrl(p.folder, '.cut/poster.jpg')}&v=${p.poster}`} alt="" /> : <Icon n="film" size={28} />}
       </div>
       <b>{p.name}</b>
+      {p.ask && <span className={`badge ${p.ask.state}`}>{askLabel(p.ask)}</span>}
       <small>{p.dur ? `${Math.floor(p.dur / 60)}:${String(Math.round(p.dur % 60)).padStart(2, '0')}，` : ''}{p.lines > 1 ? `${p.lines} 条时间线，` : ''}{p.updated ? <span>{ago(p.updated)}</span> : ''}{p.problems ? `，${p.problems} 个问题` : ''}</small>
     </button>
     {drop && <button className="card-drop" title="删除项目" aria-label={`删除「${p.name}」`} onClick={drop}><Icon n="trash" size={14} /></button>}

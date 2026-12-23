@@ -3,7 +3,8 @@ import { detachAudio, duration, end, findClip, frame, isMedia, patchClip, remove
 import type { ExportResult } from '../server/finish'
 import { exportFilm } from '../engine/export'
 import { filmName, SIZES } from '../shared/lines'
-import { api, openProject, type ExportOptions } from './api'
+import { api, openProject, q, type ExportOptions } from './api'
+import { AskBar, StylePicker, useAsks } from './Styles'
 import { Icon } from './icons'
 import { addNote, Inspector, showTab } from './Inspector'
 import { keys, MAC, SHORTCUTS } from './keys'
@@ -260,7 +261,7 @@ function KeysDialog({ close }: { close: () => void }) {
 
 const SAVE: Record<string, string> = { saved: '已保存', waiting: '保存中…', saving: '保存中…', failed: '还没存到', conflict: '两边都改了' }
 
-function TopBar({ ed, desk, back, openExport, openReplay, openKeys }: { openReplay: () => void; openKeys: () => void; desk: Desk; ed: Editor; back: () => void; openExport: () => void }) {
+function TopBar({ ed, desk, back, openExport, openReplay, openKeys, restyle }: { restyle: () => void; openReplay: () => void; openKeys: () => void; desk: Desk; ed: Editor; back: () => void; openExport: () => void }) {
   const [name, saving, err] = useEd(ed, (s) => [s.p.name, s.saving, s.saveError] as const)
   const [menu, setMenu] = useState<Menu | null>(null)
   const layout = (e: { currentTarget: Element }) => {
@@ -283,6 +284,7 @@ function TopBar({ ed, desk, back, openExport, openReplay, openKeys }: { openRepl
         {menu && <PopMenu menu={menu} close={() => setMenu(null)} />}
         <button title={`所有快捷键 (${keys('⌘/')})`} onClick={openKeys}><Icon n="keyboard" /> 快捷键</button>
         <button title="从原片开始，把这支片怎么剪出来的播一遍（拍片用，不会改到项目）" onClick={openReplay}><Icon n="replay" /> 重播剪辑</button>
+        <button title="照另一个风格让 AI 再剪一版，另开一条时间线" onClick={restyle}><Icon n="film" /> 换风格</button>
         <button className="primary" onClick={openExport}><Icon n="out" /> 导出</button>
       </div>
     </header>
@@ -541,6 +543,8 @@ function ReplayDialog({ ed, close }: { ed: Editor; close: () => void }) {
 
 export function EditorPage({ ed, native, back, head, story }: { ed: Editor; native: boolean; back: () => void; head?: ReactNode; story?: boolean }) {
   const line = useEd(ed, (s) => s.line.id)
+  const ask = useAsks(ed.folder).find((a) => a.line === line)
+  const [restyling, setRestyling] = useState(false)
   const [replaying, setReplaying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const openExport = useCallback(() => setExporting(true), [])
@@ -569,10 +573,13 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
   }
   const none = (['panels', 'stage', 'inspector'] as const).every((id) => out[id])
   const low = `${Math.min(tall, window.innerHeight - 360) + (ed.demo ? 36 : 66)}px`
-  const rows = story ? '236px minmax(0, 1fr) 354px 130px' : out.timeline ? '38px minmax(0, 1fr) 0 0' : none ? '38px 0 0 minmax(0, 1fr)' : `38px minmax(0, 1fr) 5px ${low}`
+  const plain = story ? '236px minmax(0, 1fr) 354px 130px' : out.timeline ? '38px minmax(0, 1fr) 0 0' : none ? '38px 0 0 minmax(0, 1fr)' : `38px minmax(0, 1fr) 5px ${low}`
+  const asked = !!ask && !story && !ed.demo
+  const rows = asked ? plain.replace('38px ', '38px auto ') : plain
   return (
     <div className="editor" key={uidOf(ed)} style={{ gridTemplateRows: rows }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
-      {head ?? <TopBar ed={ed} desk={desk} back={back} openExport={openExport} openReplay={() => setReplaying(true)} openKeys={openKeys} />}
+      {head ?? <TopBar ed={ed} desk={desk} back={back} openExport={openExport} openReplay={() => setReplaying(true)} openKeys={openKeys} restyle={() => setRestyling(true)} />}
+      {asked && <AskBar a={ask} folder={ed.folder} />}
       <Columns desk={desk} parts={{ panels: <Panels ed={ed} native={native} />, stage: <Stage ed={ed} />, inspector: <Inspector ed={ed} /> }} />
       <div className="splitter" onPointerDown={bar} />
       <Pane id="timeline" desk={desk}>
@@ -584,6 +591,19 @@ export function EditorPage({ ed, native, back, head, story }: { ed: Editor; nati
       {replaying && <ReplayDialog ed={ed} close={() => setReplaying(false)} />}
       {exporting && <ExportDialog ed={ed} close={() => setExporting(false)} />}
       {keysOpen && <KeysDialog close={() => setKeysOpen(false)} />}
+      {restyling && (
+        <StylePicker
+          title="换一个风格"
+          note="会另开一条时间线，只带剪好的讲话过去；现在这条不动。"
+          close={() => setRestyling(false)}
+          go={async (style) => {
+            await ed.flush()
+            const r = await api<{ line: string }>(`ask?p=${q(ed.folder)}`, { json: { style, from: line } })
+            setRestyling(false)
+            await ed.go(r.line)
+          }}
+        />
+      )}
       <Toasts ed={ed} />
     </div>
   )

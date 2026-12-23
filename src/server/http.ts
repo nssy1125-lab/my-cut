@@ -8,8 +8,9 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { execFile } from 'node:child_process'
-import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, type CutFile } from '../shared/lines'
-import { check, type Project } from '../shared/model'
+import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, viewOf, type CutFile } from '../shared/lines'
+import { check, duration, insert, q, type Project } from '../shared/model'
+import { addAsk, asks, dropAsk, listStyles, restyle } from './asks'
 import { finish, saveReplay, type ExportOptions } from './finish'
 import { fonts } from './fonts'
 import { canListen } from './listen'
@@ -23,6 +24,7 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.flac': 'audio/flac', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.ogg': 'audio/ogg', '.ttf': 'font/ttf', '.otf': 'font/otf',
 }
 const MEDIA = /\.(mp4|mov|m4v|webm|mkv|avi|gif|mp3|wav|m4a|aac|flac|ogg|aiff?|png|jpe?g|webp|heic)$/i
+const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi)$/i
 
 async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache = 'no-cache') {
   const s = await stat(file).catch(() => null)
@@ -67,7 +69,7 @@ export interface ServerOptions {
   /** the built pages */
   ui: string
   /** in the app: native dialogs */
-  pickFiles?: () => Promise<string[]>
+  pickFiles?: (video?: boolean) => Promise<string[]>
   pickFolder?: () => Promise<string | null>
   /** in the app: move a folder to the Trash, where it can be taken back */
   trash?: (dir: string) => Promise<void>
@@ -127,16 +129,61 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
     const route = `${get ? 'GET' : req.method} ${at.slice(5)}`
     switch (route) {
       case 'GET home':
-        return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: await list(), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
+        return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: (await list()).map((x) => ({ ...x, ask: asks(path.join(config().root, x.folder)).sort((a, b) => b.at.localeCompare(a.at))[0] })), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
       case 'POST config':
         return json(await saveConfig(await body(req)))
       case 'POST pick-folder':
         return json({ path: (await o.pickFolder?.()) ?? null })
       case 'POST pick-files':
-        return json({ paths: (await o.pickFiles?.()) ?? [] })
+        return json({ paths: (await o.pickFiles?.((await body<{ video?: boolean }>(req)).video)) ?? [] })
       case 'POST projects': {
         const b = await body<{ name: string; width?: number; height?: number; fps?: number }>(req)
         return json({ folder: path.relative(config().root, await create(b.name ?? '', b)) }, 201)
+      }
+      case 'GET styles':
+        return json({ styles: (await listStyles()).map(({ id, name, fit, demo }) => ({ id, name, fit, demo: !!demo })) })
+      case 'GET style-demo': {
+        const s = (await listStyles()).find((x) => x.id === u.searchParams.get('id'))
+        if (!s?.demo) throw new Refused('没有示范', 404)
+        return sendFile(req, res, s.demo)
+      }
+      case 'GET asks':
+        return json({ asks: asks(dir()) })
+      case 'POST ask': {
+        // a new film to be cut: `paths` go onto the first timeline; or `from`: another look, on a timeline of its own
+        const d = dir()
+        const b = await body<{ style: string; paths?: string[]; from?: string }>(req)
+        const style = (await listStyles()).find((x) => x.id === b.style)
+        if (!style) throw new Refused('没有装这个风格', 404)
+        if (b.from !== undefined) {
+          const r = await rearrange(d, (f) => {
+            if (!linesOf(f).some((l) => l.id === b.from)) throw new Refused('没有这条时间线', 404)
+            const x = restyle(f, b.from!, style.name)
+            if (!viewOf(x.file, x.line.id).tracks.some((t) => t.main && t.clips.length)) throw new Refused('这条时间线上还没有影片')
+            return { file: x.file, line: x.line.id }
+          })
+          await addAsk(d, r.line.id, style)
+          emit(d, 'saved', { etag: r.etag, by: '' })
+          return json({ line: r.line.id })
+        }
+        if (!Array.isArray(b.paths) || !b.paths.length) throw new Refused('没有选影片')
+        if (!b.paths.every((x) => VIDEO.test(x))) throw new Refused('这里只能放影片')
+        const added = []
+        for (const f of b.paths) added.push({ ...(await assetFor(d, path.resolve(f))), speech: true })
+        const { project, etag, line } = await read(d)
+        let p: Project = { ...project, assets: { ...project.assets, ...Object.fromEntries(added.map((a) => [a.id, a])) } }
+        for (const a of added) p = insert(p, 'main', { id: `main-${a.id}`, type: 'media', asset: a.id, start: duration(p), in: 0, dur: q(p, a.dur! - 0.05) })
+        const bad = check(p)
+        if (bad.length) throw new Refused(bad.join('；'))
+        await write(d, p, etag, line.id)
+        await addAsk(d, line.id, style)
+        void derive(d, p)
+        return json({ line: line.id })
+      }
+      case 'POST ask-cancel': {
+        const d = dir()
+        await dropAsk(d, (await body<{ line: string }>(req)).line)
+        return json({ ok: true })
       }
       case 'POST project-trash': {
         const d = dir()
@@ -182,6 +229,8 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
           const file = dropLine(f, id)
           return { file, line: linesOf(file)[Math.max(0, at - 1)].id }
         })
+        // the next new timeline may get the same number: nothing must be left waiting for it
+        if (b.do === 'delete') await dropAsk(d, b.id!)
         emit(d, 'saved', { etag: r.etag, by: req.headers['x-client'] ?? '' })
         return json({ ...r, derived: await derive(d, r.project), problems: check(r.project), dir: d })
       }

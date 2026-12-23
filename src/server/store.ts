@@ -240,6 +240,8 @@ export async function create(name: string, o: { width?: number; height?: number;
 }
 
 export interface ProjectInfo {
+  /** 排队给 AI 剪的最新一项 */
+  ask?: import('./asks').Ask
   folder: string
   name: string
   dur: number
