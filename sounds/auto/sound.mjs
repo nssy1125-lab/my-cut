@@ -45,6 +45,7 @@ const NAME = { burst: '连拍', riser: 'riser', type: '打字', key: '按键', s
 // 没有那一种声音，就用最像的顶上
 const ELSE = { loud: 'shutter', burst: 'shutter', tap: 'pop', click: 'pop', key: 'pop', ui: 'pop', slash: 'swoosh', zoom: 'swoosh', hit: 'sub', sub: 'hit', flash: 'shutter', shutter: 'swoosh', swoosh: 'shutter' }
 const LOW = ['sub', 'hit', 'punch'] // 低音要隔开
+const HARD = ['hit', 'sub', 'click', 'key', 'tap', 'burst'] // 一下打下来的：对第一下，不对最大声（后面的回声有时更大声）
 const LONG = { hit: 1.4, sub: 0.9, loud: 1.2, flash: 1.2, riser: 3 } // 最多放几秒
 
 function files(dir) {
@@ -85,7 +86,7 @@ function facts(f) {
   let lo = 0
   let sum = 1e-9
   for (let i = 0; i < x.length; i += 2) { a += 0.0212 * (x[i] - a); lo += a * a; sum += x[i] * x[i] }
-  const r = { bass: lo / sum, peak: e.indexOf(loud) / 100, db: 20 * Math.log10(top), on: Math.max(0, e.findIndex((v) => v > loud * 0.02) / 100), dur: x.length / 2 / R }
+  const r = { bass: lo / sum, peak: e.indexOf(loud) / 100, first: e.findIndex((v) => v > loud * 0.4) / 100, db: 20 * Math.log10(top), on: Math.max(0, e.findIndex((v) => v > loud * 0.02) / 100), dur: x.length / 2 / R }
   seen.set(f, r)
   return r
 }
@@ -137,8 +138,9 @@ export function sound(dir, events, o = {}) {
     if (!kinds[k]) { if (!ELSE[k] || !kinds[ELSE[k]]) return null; k = ELSE[k] }
     const f = next(k, light)
     const x = facts(f)
-    if (tail) max = x.peak + tail
-    let start = at - (peak ? x.peak : x.on)
+    const beat = HARD.includes(k) ? x.first : x.peak
+    if (tail) max = beat + tail
+    let start = at - (peak ? beat : x.on)
     let from = 0
     if (!peak) { from = x.on; start = at }
     if (start < 0) { from -= start; start = 0 }
