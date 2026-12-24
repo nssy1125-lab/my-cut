@@ -59,7 +59,8 @@ async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
 }
 
 /** take the people out of pictures: a few windows side by side, each with its own run of frames in order */
-async function cutPeople(pairs: [string, string][]) {
+/** `all`: whoever asks only wants to know where the person is, so a rough one will do */
+async function cutPeople(pairs: [string, string][], all: boolean) {
   const n = Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2), Math.ceil(pairs.length / 8)))
   const size = Math.ceil(pairs.length / n)
   const found: ({ share: number; sure: number } | null)[] = pairs.map(() => null)
@@ -86,7 +87,7 @@ async function cutPeople(pairs: [string, string][]) {
   )
   // a cutout with half of the person missing is worse than none: all of them or none, so that
   // nothing flickers and nobody disappears from a background that was swapped
-  const rough = unsure(found)
+  const rough = !all && unsure(found)
   if (rough) await Promise.all(pairs.map(([, dst], i) => found[i] && rm(dst, { force: true })))
   return { rough, files: pairs.map(([, dst], i) => (found[i] && !rough ? dst : null)) }
 }
@@ -211,7 +212,7 @@ function menu() {
   )
 }
 
-async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards' | 'cutout'; pairs?: [string, string][]; folder: string; tl?: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards' | 'cutout'; pairs?: [string, string][]; all?: boolean; folder: string; tl?: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
   let reply: unknown
   const tl = JSON.stringify(j.tl ?? '')
   try {
@@ -222,7 +223,7 @@ async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards' | 'cutout'
         process.stderr.write(`${Math.round(((i + 1) / j.cards!.length) * 100)}% 卡片 ${i + 1}/${j.cards!.length}\n`)
       }
       reply = { ok: true }
-    } else if (j.do === 'cutout') reply = { ok: true, ...(await cutPeople(j.pairs!)) }
+    } else if (j.do === 'cutout') reply = { ok: true, ...(await cutPeople(j.pairs!, !!j.all)) }
     else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})}, ${tl})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
     else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)}, ${tl})`) }
     else {

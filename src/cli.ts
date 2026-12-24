@@ -59,7 +59,7 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
   mycut add-style <zip 或文件夹…> [--replace]   装下载的风格包或别人的剪辑 skill；装过不同版本的，加 --replace 才换（旧的留备份）
 
 抠人（风格包在 Windows 上用；Mac 有自己的做法）
-  mycut cutout <清单.txt>                   清单一行一张：原图<Tab>输出.png。全在本机做，不上传
+  mycut cutout <清单.txt>                   清单一行一张：原图<Tab>输出.png。全在本机做，不上传；--all 抠得粗的也留着
 
 整理
   mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
@@ -77,7 +77,7 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head', 'how', 'replace'])
+const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head', 'how', 'replace', 'all'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -450,7 +450,7 @@ const commands: Record<string, () => Promise<void>> = {
       if (!/\.png$/i.test(dst) || path.resolve(src) === path.resolve(dst)) fail(`输出要是另一个 .png 档：${dst}`)
     }
     if (!pairs.length) return
-    const r = await app<{ files: (string | null)[]; rough: boolean }>({ do: 'cutout', folder: '', pairs: pairs.map(([a, b]) => [path.resolve(a), path.resolve(b)]) })
+    const r = await app<{ files: (string | null)[]; rough: boolean }>({ do: 'cutout', folder: '', all: !!flag('all'), pairs: pairs.map(([a, b]) => [path.resolve(a), path.resolve(b)]) })
     for (const [i, [src, dst]] of pairs.entries()) say(r.files[i] ? `${dst}\tperson` : `${src}\tnone`)
     if (r.rough) note('注意：这批画面的背景太乱或太暗，抠不干净，所以不抠（字放在人上面）。室内、背景干净的画面效果最好')
   },
