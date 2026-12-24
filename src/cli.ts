@@ -41,7 +41,7 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
   mycut set-words <项目> <素材> <words.json>         换成校对过的逐字稿
   mycut cut <项目> <开始秒> <结束秒> [更多成对的秒数]  剪掉，后面自动接上
   mycut pauses <项目> [--over 0.35] [--keep 0.12] [--head]    去掉停顿（开头没讲话超过 1.5 秒先留着，--head 才剪）
-  mycut captions <项目> [--max 9]                    用逐字稿重出整条字幕（取代字幕轨）
+  mycut captions <项目> [--max 8]                    用逐字稿重出整条字幕（取代字幕轨）
   mycut look <项目> [default|style-2]                换整套文字样式；不写就列出有哪些
   mycut cards <项目> <cards.json>                    做动效卡片放上时间轴（写法：styles/style-2/README.md）
   mycut sound <项目> [--song 歌名的一部分] [--style 风格] [--no-tail]   自己放好音效和音乐：看有什么卡片、大字、B-roll，先用他自己的，没有才用内建的；再跑一次就是重新放
@@ -257,7 +257,7 @@ const commands: Record<string, () => Promise<void>> = {
     if (bad.length) return say(bad.map((b) => `- ${b}`).join('\n'))
     await derivedOf(dir, project)
     const { texts } = await app<{ texts: string[] }>({ do: 'covered', folder: path.relative(config().root, dir) })
-    say(['格式没有问题', ...(texts.length ? texts.map((t) => `⚠ ${t}`) : [model.safeZones(project).length ? '文字都在安全区里' : '不是 9:16，没有检查安全区'])].join('\n'))
+    say(['格式没有问题', ...(texts.length ? texts.map((t) => `⚠ ${t}`) : [model.safeZones(project).length ? '字幕和标题都在安全区里（卡片里的字这里不检查）' : '不是 9:16，没有检查安全区'])].join('\n'))
     if (bad.length) process.exitCode = 1
   },
   async import() {
@@ -320,7 +320,7 @@ const commands: Record<string, () => Promise<void>> = {
     const r = await edit(dir, async (p) => {
       const all = model.spoken(p, wordsOf(await derivedOf(dir, p)))
       if (!all.length) fail(await noWords(dir, p))
-      const clips = model.captionsFromWords(p, all, num(flag('max'), 9))
+      const clips = model.captionsFromWords(p, all, num(flag('max'), 8))
       n = clips.length
       const track = p.tracks.find((t) => t.kind === 'text' && t.id === 'captions') ?? p.tracks.find((t) => t.kind === 'text') ?? fail('没有文字轨道')
       if (track.locked) fail('字幕轨锁定了')

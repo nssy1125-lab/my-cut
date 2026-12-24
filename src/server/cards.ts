@@ -39,10 +39,10 @@ const CARDS: Record<string, { need: string[]; bg: boolean; make: Make }> = {
     bg: true,
     make: (c) => {
       const lines = c.lines as { text: string; size?: number; font?: string; color?: string; at?: number }[]
-      return `<div class="words" style="top:${c.top ?? 420}px">${lines
+      return `<div class="words" style="top:${c.top ?? 370}px">${lines
         .map((l, i) => {
           const t = l.at ?? i * 0.18
-          return `<div class="ln ${esc(l.font ?? 'serif')} ${esc(l.color ?? 'cream')}" style="font-size:${fit(l.text, l.size ?? 210, 900)}px">${[...l.text].map((x, k) => (x === ' ' ? '&nbsp;' : `<span class="lt" style="${at(t + k * 0.045)}">${esc(x)}</span>`)).join('')}</div>`
+          return `<div class="ln ${esc(l.font ?? 'serif')} ${esc(l.color ?? 'cream')}" style="font-size:${fit(l.text, l.size ?? 210, 850)}px">${[...l.text].map((x, k) => (x === ' ' ? '&nbsp;' : `<span class="lt" style="${at(t + k * 0.045)}">${esc(x)}</span>`)).join('')}</div>`
         })
         .join('')}</div>`
     },

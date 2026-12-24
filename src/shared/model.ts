@@ -372,11 +372,11 @@ export const ON_WHITE = 'caption-on-white'
 export const DEFAULT_STYLES: Project['styles'] = {
   caption: {
     font: 'PingFang SC',
-    size: 88,
+    size: 80,
     weight: 600,
     color: '#FFFFFF',
     spacing: -0.02,
-    maxWidth: 860,
+    maxWidth: 640,
     shadow: { color: 'rgba(0,0,0,0.8)', blur: 8, x: 4, y: 4 },
     hlColor: '#B4E600',
     hlScale: 1.18,
@@ -393,7 +393,7 @@ export const DEFAULT_STYLES: Project['styles'] = {
     weight: 800,
     color: '#FFFFFF',
     spacing: -0.03,
-    maxWidth: 940,
+    maxWidth: 860,
     shadow: { color: 'rgba(0,0,0,0.55)', blur: 22, x: 0, y: 8 },
     hlColor: '#B4E600',
     hlScale: 1,
@@ -424,11 +424,11 @@ export const LOOKS: Record<string, { name: string; styles: Project['styles'] }> 
   'style-2': {
     name: '风格 2',
     styles: {
-      caption: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#7C7C7C', spacing: 0, line: 1.3, maxWidth: 760, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.9)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#F2F0EA', subGap: 74, y: 370, anim: 'none' },
-      [ON_WHITE]: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#8A8A8A', spacing: 0, line: 1.3, maxWidth: 760, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.95)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#111111', subGap: 74, y: 370, anim: 'none' },
-      title: { font: 'Noto Serif CJK SC', size: 190, weight: 600, color: '#F2F0EA', spacing: -0.01, line: 1.12, maxWidth: 880, stroke: null, shadow: { color: 'rgba(0,0,0,0.5)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Instrument Serif', subSize: 90, subColor: '#B4E600', subGap: 150, y: -480, anim: 'up' },
+      caption: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#7C7C7C', spacing: 0, line: 1.3, maxWidth: 600, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.9)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#F2F0EA', subGap: 74, y: 370, anim: 'none' },
+      [ON_WHITE]: { font: 'Noto Serif CJK SC', size: 54, weight: 600, color: '#F2F0EA', dim: '#8A8A8A', spacing: 0, line: 1.3, maxWidth: 600, stroke: null, shadow: null, box: { color: 'rgba(12,12,12,0.95)', padX: 18, padY: 4, radius: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#111111', subGap: 74, y: 370, anim: 'none' },
+      title: { font: 'Noto Serif CJK SC', size: 190, weight: 600, color: '#F2F0EA', spacing: -0.01, line: 1.12, maxWidth: 860, stroke: null, shadow: { color: 'rgba(0,0,0,0.5)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Instrument Serif', subSize: 90, subColor: '#B4E600', subGap: 150, y: -480, anim: 'up' },
       label: { font: 'Noto Serif CJK SC', size: 60, weight: 600, color: '#111111', spacing: 0, maxWidth: 800, stroke: null, shadow: null, box: { color: '#F2F0EA', padX: 30, padY: 10, radius: 6 }, hlColor: '#6E8F00', hlScale: 1, subFont: 'DM Mono', subSize: 28, subColor: '#F2F0EA', subGap: 76, y: -300, anim: 'up' },
-      cta: { font: 'Anton', size: 250, weight: 400, color: '#B4E600', spacing: 0, maxWidth: 760, stroke: null, shadow: { color: 'rgba(0,0,0,0.55)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Noto Serif CJK SC', subSize: 56, subColor: '#F2F0EA', subGap: -190, y: 330, anim: 'pop' },
+      cta: { font: 'Anton', size: 250, weight: 400, color: '#B4E600', spacing: 0, maxWidth: 640, stroke: null, shadow: { color: 'rgba(0,0,0,0.55)', blur: 26, x: 0, y: 6 }, box: null, hlColor: '#B4E600', hlScale: 1, subFont: 'Noto Serif CJK SC', subSize: 56, subColor: '#F2F0EA', subGap: -190, y: 330, anim: 'pop' },
     },
   },
 }
@@ -450,7 +450,7 @@ export function allStyles(p: Pick<Project, 'styles'>): Project['styles'] {
   return {
     ...DEFAULT_STYLES,
     [ON_WHITE]: { ...cap, color: '#111111', hlColor: '#6E8F00', subColor: '#111111', shadow: { color: 'rgba(255,255,255,0.95)', blur: 10, x: 0, y: 0, times: 3 } },
-    cta: { font: cap.font, size: 214, weight: cap.weight, color: '#B4E600', spacing: -0.04, maxWidth: 700, stroke: { color: '#B4E600', width: 1.5 }, shadow: { color: 'rgba(0,0,0,0.8)', blur: 7, x: 4, y: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: cap.font, subSize: 56, subColor: '#FFFFFF', subGap: -147, y: 405, anim: 'none' },
+    cta: { font: cap.font, size: 214, weight: cap.weight, color: '#B4E600', spacing: -0.04, maxWidth: 640, stroke: { color: '#B4E600', width: 1.5 }, shadow: { color: 'rgba(0,0,0,0.8)', blur: 7, x: 4, y: 4 }, hlColor: '#B4E600', hlScale: 1, subFont: cap.font, subSize: 56, subColor: '#FFFFFF', subGap: -147, y: 405, anim: 'none' },
     ...p.styles,
   }
 }
@@ -463,9 +463,9 @@ export function safeZones(p: Pick<Project, 'width' | 'height'>): { name: string;
     [
       ['顶部标题栏', 0, 0, 1080, 290],
       ['底部帐号和文案', 0, 1450, 1080, 1920],
-      ['左边（长屏手机会裁掉）', 0, 0, 70, 1920],
-      ['右边（长屏手机会裁掉）', 1010, 0, 1080, 1920],
-      ['右边的按钮', 900, 930, 1010, 1450],
+      ['左边（长屏手机会裁掉）', 0, 0, 110, 1920],
+      ['右边（长屏手机会裁掉）', 970, 0, 1080, 1920],
+      ['右边的按钮', 860, 880, 970, 1450],
     ] as const
   ).map(([name, l, t, r, b]) => ({ name, l: l * k, t: t * k, r: r * k, b: b * k }))
 }
@@ -965,7 +965,7 @@ function breakLine(l: SpokenWord[], max: number): SpokenWord[][] {
 }
 
 /** captions from what is said: short lines, broken at punctuation, pauses and between words */
-export function captionsFromWords(p: Project, all: SpokenWord[], maxUnits = 9): TextClip[] {
+export function captionsFromWords(p: Project, all: SpokenWord[], maxUnits = 8): TextClip[] {
   const breaths: SpokenWord[][] = []
   let cur: SpokenWord[] = []
   for (const w of all) {
