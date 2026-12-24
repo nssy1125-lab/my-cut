@@ -58,20 +58,21 @@ async function film(j: CardJob) {
   c.stdin.on('error', () => {})
   const done = once(c, 'close')
   try {
-    await w.loadFile(j.page)
+    // nothing may move before it is filmed: something caught halfway through when it was
+    // started over stayed on the picture, half written, until its own moment came
+    await w.loadURL('about:blank') // the debugger answers only once a page is there
     const cdp = w.webContents.debugger
     cdp.attach('1.3')
+    await cdp.sendCommand('Page.enable')
+    await cdp.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `{ const s = new CSSStyleSheet(); s.replaceSync('*,*::before,*::after{animation-name:none!important}'); document.adoptedStyleSheets = [s] }` })
+    await w.loadFile(j.page)
     await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false })
     await cdp.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
     await w.webContents.executeJavaScript(`(async () => {
       await document.fonts.ready
       await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
-      // start them all over: one that ran out while the pictures were read (a single frame of
-      // someone cut out of the film) is no longer listed, and would never show
-      const off = document.head.appendChild(document.createElement('style'))
-      off.textContent = '*,*::before,*::after{animation-name:none!important}'
       document.body.offsetWidth
-      off.remove()
+      document.adoptedStyleSheets = []
       const all = document.getAnimations()
       all.forEach((a) => a.pause())
       window.seek = (ms) => { for (const a of all) a.currentTime = ms }

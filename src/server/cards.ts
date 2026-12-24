@@ -196,7 +196,7 @@ export const cardFrames = (c: Card, fps: number) => Math.round((c.at + c.dur) * 
 export async function cardJob(dir: string, c: Card, from: string, fps: number): Promise<CardJob> {
   const { html, alpha } = cardPage(c, from)
   const frames = cardFrames(c, fps)
-  const key = createHash('sha1').update(`${frames}|${fps}|${html}|${readFileSync(path.join(STYLE, 'cards.css'))}`).digest('hex').slice(0, 8)
+  const key = createHash('sha1').update(`film2|${frames}|${fps}|${html}|${readFileSync(path.join(STYLE, 'cards.css'))}`).digest('hex').slice(0, 8)
   const folder = path.join(dir, 'cards')
   await mkdir(folder, { recursive: true })
   const page = path.join(folder, `${c.id}.html`)
