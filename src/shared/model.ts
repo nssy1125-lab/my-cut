@@ -800,6 +800,34 @@ export function setSpeed(p: Project, id: string, speed: number): Project {
   return withTrack(p, f.track.id, (t) => ({ ...t, clips: t.clips.map((o) => (o.id === id ? ({ ...set(o), dur: q(p, Math.min(dur, next - c.start)) } as Clip) : o)) }))
 }
 
+/**
+ * 人声美化 and 人声增强 for the talking clips (of `assets`, or all): a number sets it, 0 takes it off,
+ * nothing leaves it. With `untouched`, a clip that already has one of the two is left as it is.
+ */
+export function voiceTalking(p: Project, set: { enhance?: number; boost?: number }, assets?: string[], untouched?: boolean): Project {
+  return {
+    ...p,
+    tracks: p.tracks.map((t) =>
+      t.locked || t.music
+        ? t
+        : {
+            ...t,
+            clips: t.clips.map((c) => {
+              if (!isMedia(c) || !p.assets[c.asset]?.speech || (assets && !assets.includes(c.asset))) return c
+              if (untouched && (c.voice?.enhance || c.voice?.boost)) return c
+              const voice: Voice = { ...c.voice }
+              for (const k of ['enhance', 'boost'] as const) {
+                if (set[k] === undefined) continue
+                if (set[k]) voice[k] = set[k]
+                else delete voice[k]
+              }
+              return { ...c, voice: Object.keys(voice).length ? voice : undefined }
+            }),
+          },
+    ),
+  }
+}
+
 /** the sound of a film clip as its own clip on a sound track */
 export function detachAudio(p: Project, id: string): Project {
   const f = findClip(p, id)

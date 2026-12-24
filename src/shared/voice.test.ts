@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { baked, bakeKey, filters, hasVoice, TIMBRES } from './voice'
+import { voiceTalking, type MediaClip, type Project } from './model'
+import { baked, bakeKey, filters, hasVoice, TALKING, TIMBRES } from './voice'
 
 describe('voice', () => {
   it('keeps only what ffmpeg does, checked and rounded', () => {
@@ -33,4 +34,19 @@ describe('voice', () => {
     expect(hasVoice({ effect: 'echo' })).toBe(true)
   })
   it('has unique timbres', () => expect(new Set(TIMBRES.map((t) => t.id)).size).toBe(TIMBRES.length))
+})
+
+it('switches 人声美化 and 人声增强 on for talking clips only, and leaves a chosen strength', () => {
+  const clip = (id: string, asset: string, more = {}) => ({ id, type: 'media', asset, start: 0, in: 0, dur: 1, ...more })
+  const p = {
+    assets: { talk: { speech: true }, broll: {} },
+    tracks: [
+      { id: 'main', clips: [clip('a', 'talk'), clip('b', 'talk', { voice: { enhance: 40, pan: 20 } }), clip('c', 'broll')] },
+      { id: 'music', music: true, clips: [clip('m', 'talk')] },
+    ],
+  } as never
+  const voices = (x: Project) => x.tracks.flatMap((t) => t.clips.map((c) => (c as MediaClip).voice))
+  const on = voiceTalking(p, TALKING, ['talk', 'broll'], true)
+  expect(voices(on)).toEqual([{ enhance: 75, boost: 100 }, { enhance: 40, pan: 20 }, undefined, undefined])
+  expect(voices(voiceTalking(on, { enhance: 0 }))).toEqual([{ boost: 100 }, { pan: 20 }, undefined, undefined])
 })

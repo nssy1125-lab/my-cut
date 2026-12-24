@@ -32,12 +32,14 @@ mycut export 我的片 --share --nobgm --srt
 ```js
 export default (p, m) => m.insert(p, 'main', {
   id: 'a1', type: 'media', asset: 'aroll', start: 0, in: 0, dur: m.q(p, p.assets.aroll.dur - 0.05),
+  voice: { enhance: 75, boost: 100 }, // 人声美化、人声增强
 })
 ```
 
 顺序不要换：听写 → 校对 → 剪讲错的 → 去停顿 → 字幕 → 其他东西。先上字幕再剪，字幕会断得很碎。
 
 - **项目里已经有影片**（对方在 App 拖进去的）：跳过 `new`、`import` 和 `start.mjs`，从 `transcribe` 开始。`mycut show` 看素材编号。
+- **讲话的声音**：人声美化 75、人声增强 100 预设开着（`start.mjs` 里那一行；在 App 拖进去等你剪的已经开好）。他说不要、太亮或听起来假，用 `mycut run` 跑 `export default (p, m) => m.voiceTalking(p, { enhance: 75, boost: 0 })`，0 是关掉。
 - **两种秒数**：`mycut words <项目>` 是成片的秒数，`cut`、卡片、`insert` 都用这个，每剪一次就会变，要重新看。加 `--asset` 的是素材里的秒数。
 - **找讲错的**：看逐字稿里重复的半句、讲到一半重新来的句子，留最后那次完整的。不确定是讲错还是故意重复，就留着，告诉他。一次给 `cut` 好几对秒数，不要分开跑。
 - **`mycut pauses` 会直接剪**，不是预览，会列出剪了哪几段。开头超过 1.5 秒没讲话会先留着：先 `mycut snapshot <项目> 0.5 1.5 3` 看，是开场画面就留，是空等就加 `--head` 再跑一次。中间有展示画面但没讲话的地方也一样，先看再剪。想保留更多呼吸：`--keep 0.2`。

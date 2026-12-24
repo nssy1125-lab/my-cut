@@ -110,7 +110,7 @@ Windows 把 ⌘ 换成 Ctrl。完整的快捷键表：右上角**快捷键**，�
 
 ## 叫 Claude 或 Codex 帮你剪
 
-**最省事是接 MCP**：打开 MY CUT 的「设定」，在「接给 AI」复制那一段（或运行 `mycut mcp --how`），加进 Claude Code、Codex 或 Claude 桌面 App。之后在任何对话把影片的位置给它，说「帮我剪这条片」，它会听写、剪、上字幕、给你看画面、出片，不用打开 MY CUT。
+**最省事是接 MCP**：打开 MY CUT 的「设定」，在「接给 AI」复制那一段（或运行 `mycut mcp --how`），加进 Claude Code、Codex 或 Claude 桌面 App。之后在任何对话把影片的位置给它，说「帮我剪这条片」，它会听写、剪、上字幕、给你看画面、出片，不用打开 MY CUT。AI 剪的讲话片会自动开好人声美化（75）和人声增强（100），不要就跟它说。
 
 不接的话，在 Claude Code 或 Codex 打开 `my-cut` 这个文件夹，说：「帮我剪『我的片』这个项目，剪掉讲错的和停顿，上字幕。」它会自己读 [AGENTS.md](AGENTS.md)，用 `mycut` 命令改，你在 App 里看着它改，不喜欢就 ⌘Z。不用 API key，用你自己的账号。在 Claude 桌面版里说「打开 MY CUT 的界面」，整个剪辑界面会开在对话旁边。
 

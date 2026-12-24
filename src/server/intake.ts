@@ -5,6 +5,7 @@ import { constants, existsSync } from 'node:fs'
 import { copyFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { TALKING } from '../shared/voice'
 import { duration, insert, q, type Asset, type Project } from '../shared/model'
 import { kindOf, type Needs } from '../shared/needs'
 import { assetFor, need, probe } from './media'
@@ -63,6 +64,6 @@ export async function intake(dir: string, project: Project, s: Needs, paths: str
     if (talking) onMain.push(a)
   }
   let p: Project = { ...project, assets: { ...project.assets, ...Object.fromEntries(added.map((a) => [a.id, a])) } }
-  for (const a of onMain) p = insert(p, 'main', { id: `main-${a.id}`, type: 'media', asset: a.id, start: duration(p), in: 0, dur: q(p, a.dur! - 0.05) })
+  for (const a of onMain) p = insert(p, 'main', { id: `main-${a.id}`, type: 'media', asset: a.id, start: duration(p), in: 0, dur: q(p, a.dur! - 0.05), voice: { ...TALKING } })
   return p
 }

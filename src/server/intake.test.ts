@@ -47,6 +47,7 @@ describe.skipIf(!ffmpeg || !tool('ffprobe'))('intake', () => {
     const p = await intake(d, newProject('a'), { input: 'voice', size: '1080x1920' }, [make('talk.m4a', sound), make('pic.jpg', ['-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1'])])
     const main = p.tracks.find((t) => t.main)!.clips
     expect(main).toHaveLength(1)
+    expect((main[0] as { voice?: object }).voice).toEqual({ enhance: 75, boost: 100 })
     const made = await probe(path.join(d, 'media', 'talk.mp4'))
     expect([made.kind, made.width, made.height, made.hasAudio]).toEqual(['video', 1080, 1920, true])
     expect(Math.abs(made.dur - 2)).toBeLessThan(0.15)
