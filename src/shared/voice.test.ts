@@ -21,6 +21,13 @@ describe('voice', () => {
     expect(f).toContain('atempo=0.5')
     expect(filters(1, { timbre: 'chipmunk', pitch: 12 })).toContain('asetrate=192000')
   })
+  it('bakes 人声美化 and 人声增强 apart, in that order', () => {
+    expect(baked({ boost: 102, enhance: 73 })).toEqual({ enhance: 75, boost: 100 })
+    expect(bakeKey(baked({ boost: 100, enhance: 75 }))).toBe('enhance75-boost100')
+    const f = filters(1, { enhance: 75, boost: 100 })
+    expect(f.indexOf('acompressor')).toBeLessThan(f.indexOf('flanger'))
+    expect(filters(1, { enhance: 75 })).not.toContain('flanger')
+  })
   it('knows when nothing is set', () => {
     expect(hasVoice({ channels: 'stereo', pan: 0 })).toBe(false)
     expect(hasVoice({ effect: 'echo' })).toBe(true)

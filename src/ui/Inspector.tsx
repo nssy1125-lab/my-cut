@@ -235,13 +235,16 @@ function AudioPanel({ ed, p, list, auto }: { ed: Editor; p: Project; list: { tra
             <Toggle label="音频降噪" on={!!v.denoise} set={(x) => voice({ denoise: x ? 50 : undefined })} tip="去掉冷气、电流这类一直在的底噪">
               <Num label="降噪强度" v={v.denoise ?? 0} min={10} max={100} step={10} base={50} on={(x) => voice({ denoise: x })} />
             </Toggle>
-            <Toggle label="人声美化" on={!!v.enhance} set={(x) => voice({ enhance: x ? 75 : undefined })} tip="人声更清楚、更饱满，齿音小一点">
+            <Toggle label="人声美化" on={!!v.enhance} set={(x) => voice({ enhance: x ? 75 : undefined })} tip="人声更干净、更扎实，改得很轻">
               <Num label="美化强度" v={v.enhance ?? 0} min={5} max={100} step={5} base={75} on={(x) => voice({ enhance: x })} />
+            </Toggle>
+            <Toggle label="人声增强" on={!!v.boost} set={(x) => voice({ boost: x ? 100 : undefined })} tip="声音更亮、更清楚，戴耳机听有一点空间感">
+              <Num label="增强强度" v={v.boost ?? 0} min={5} max={100} step={5} base={100} on={(x) => voice({ boost: x })} />
             </Toggle>
             <Toggle label="变调" on={!!v.pitch} set={(x) => voice({ pitch: x ? 2 : undefined })} tip="声音变高或变低，速度不变">
               <Num label="音调" v={v.pitch ?? 0} min={-12} max={12} unit="半音" base={0} on={(x) => voice({ pitch: x })} />
             </Toggle>
-            {(v.even || v.denoise || v.enhance || v.pitch) && <p className="tip">这几项要先在电脑里处理一下，长的片段要等几秒才听得到。</p>}
+            {(v.even || v.denoise || v.enhance || v.boost || v.pitch) && <p className="tip">这几项要先在电脑里处理一下，长的片段要等几秒才听得到。</p>}
           </Sec>
           <Sec title="声道">
             <Num label="立体声平衡" v={v.pan ?? 0} min={-100} max={100} base={0} on={(x) => voice({ pan: x })} />

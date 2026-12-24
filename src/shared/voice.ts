@@ -7,8 +7,10 @@ export interface Voice {
   even?: boolean
   /** 0..100 */
   denoise?: number
-  /** 0..100: clearer, fuller talking */
+  /** 0..100: cleaner, more solid talking (人声美化) */
   enhance?: number
+  /** 0..100: brighter talking with a little width (人声增强) */
+  boost?: number
   /** semitones, -12..12 */
   pitch?: number
   /** -100 (left) .. 100 (right) */
@@ -67,6 +69,7 @@ export interface Baked {
   even?: true
   denoise?: number
   enhance?: number
+  boost?: number
   pitch?: number
   timbre?: string
 }
@@ -81,6 +84,8 @@ export function baked(v: unknown): Baked | null {
   if (dn) b.denoise = dn
   const en = num(o.enhance, 0, 100, 5)
   if (en) b.enhance = en
+  const bo = num(o.boost, 0, 100, 5)
+  if (bo) b.boost = bo
   const pi = num(o.pitch, -12, 12, 1)
   if (pi) b.pitch = pi
   if (typeof o.timbre === 'string' && TIMBRES.some((t) => t.id === o.timbre)) b.timbre = o.timbre
@@ -88,7 +93,7 @@ export function baked(v: unknown): Baked | null {
 }
 
 /** the same for the same sound, whatever order the parts were set in */
-export const bakeKey = (b: Baked | null) => (b ? (['even', 'denoise', 'enhance', 'pitch', 'timbre'] as const).filter((k) => b[k] !== undefined).map((k) => `${k}${b[k] === true ? '' : b[k]}`).join('-') : '')
+export const bakeKey = (b: Baked | null) => (b ? (['even', 'denoise', 'enhance', 'boost', 'pitch', 'timbre'] as const).filter((k) => b[k] !== undefined).map((k) => `${k}${b[k] === true ? '' : b[k]}`).join('-') : '')
 
 /** atempo only goes from 0.5 to 2 at a time */
 function tempo(x: number): string[] {
@@ -100,7 +105,47 @@ function tempo(x: number): string[] {
 }
 
 /** goes up when filters() changes, so sound made by an older version is made again */
-export const FILTERS = 'f2'
+export const FILTERS = 'f3'
+
+// 人声美化 and 人声增强 were matched by measurement to the voice
+// buttons of a well-known editor, from one recording and what that editor made of
+// it (美化 at 75, then 增强 at 100). Both are an equalizer; 美化 adds a light
+// compressor, 增强 a thin late copy on each side. Other strengths are in proportion.
+// Loudness is left as it was: MY CUT sets the level of talking itself.
+
+/** third octaves, Hz */
+const BANDS = [50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 11500]
+/** dB at each band */
+const BEAUTY = [-24, -23.9, -2.5, 2.7, 2.7, 2.1, 1.7, 1.5, 0.8, 0.4, -0.2, 0.4, 0.4, 1.6, 1.9, 1.4, 1.2, 1.3, 0.1, 0.7, 0, 0.5, 2.6, 2.3, -2.4]
+const BRIGHT = [-9, -8.5, -7.5, -6, -4.5, -3.5, -3, -3, -2.6, -2.1, -2, -0.8, -0.2, -0.1, 0.6, -0.1, 0.8, 0.7, 1.4, 1.5, 2.6, 2.9, 3.3, 3.1, 3.2]
+
+/** an equalizer through these points; it comes out 50 ms late, so that much is cut off the front */
+function eq(points: [number, number][]): string[] {
+  const entries = points.map(([hz, db]) => `entry(${hz},${+db.toFixed(2)})`).join(';')
+  return [`firequalizer=gain_entry='${entries}':delay=0.05:accuracy=5`, 'atrim=start=0.05', 'asetpts=PTS-STARTPTS']
+}
+
+function beautify(strength: number): string[] {
+  const k = strength / 75
+  const curve = BANDS.map((hz, i): [number, number] => [hz, BEAUTY[i] * k])
+  // rumble goes, and so does everything above 12.5 kHz
+  const cut = Math.min(1, k)
+  const points: [number, number][] = [[0, -30 * cut], [30, -24 * cut], ...curve, [12200, BEAUTY[BEAUTY.length - 1] * k], [12800, -30 * cut], [14000, -45 * cut], [24000, -50 * cut]]
+  return [...eq(points), `acompressor=threshold=0.1259:ratio=${(1 + 0.5 * k).toFixed(2)}:attack=20:release=80:knee=4`]
+}
+
+function brighten(strength: number): string[] {
+  const k = strength / 100
+  const curve = BANDS.map((hz, i): [number, number] => [hz, BRIGHT[i] * k])
+  const width = 38 * k
+  // each side gets its own slightly wavering copy, a few ms late: that is the width
+  const side = (delay: number, speed: number) => `flanger=delay=${delay}:depth=2:speed=${speed}:width=${width.toFixed(1)}:interp=quadratic,volume=${(1 + width / 100).toFixed(4)}`
+  return [
+    ...eq([[0, -12 * k], ...curve, [24000, BRIGHT[BRIGHT.length - 1] * k]]),
+    'aformat=channel_layouts=stereo',
+    `asplit=2[x][y];[x]pan=mono|c0=c0,${side(11, 1.1)}[l];[y]pan=mono|c0=c1,${side(17, 0.8)}[r];[l][r]amerge=inputs=2`,
+  ]
+}
 
 /** the ffmpeg filters for a speed and what is baked; the length comes out as speed says */
 export function filters(speed: number, b: Baked | null): string {
@@ -116,10 +161,8 @@ export function filters(speed: number, b: Baked | null): string {
     rest = speed / r
   }
   if (t?.af) f.push(t.af)
-  if (b?.enhance) {
-    const s = b.enhance / 100
-    f.push('highpass=f=80', `equalizer=f=250:t=q:w=1:g=${(-3 * s).toFixed(2)}`, `equalizer=f=3000:t=q:w=1.2:g=${(4 * s).toFixed(2)}`, `treble=g=${(3 * s).toFixed(2)}:f=9000`, `deesser=i=${(0.4 * s).toFixed(2)}`, `acompressor=threshold=0.1:ratio=${(1 + 2 * s).toFixed(2)}:attack=10:release=120:makeup=${(10 ** ((6.5 * s) / 20)).toFixed(3)}`)
-  }
+  if (b?.enhance) f.push(...beautify(b.enhance))
+  if (b?.boost) f.push(...brighten(b.boost))
   if (b?.even) f.push('dynaudnorm=f=200:g=11:m=6:p=0.7')
   // nothing above may push the peaks past full scale, or the file clips
   if (b) f.push('alimiter=limit=0.95:attack=3:release=60:level=false:latency=1')
