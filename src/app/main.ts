@@ -11,7 +11,10 @@ import { ENV, HOW, MAC, rename, tool } from '../server/os'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
+import type { Cut } from '../engine/cutout'
+import { unsure } from '../shared/cutout'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const job = process.argv.find((a) => a.startsWith('--cli='))?.slice(6)
@@ -29,20 +32,63 @@ let win: BrowserWindow | null = null
 
 const web = { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false }
 
-/** run a function of the render page in a hidden window */
-async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
+/** the render page in a window nobody sees */
+async function renderPage(log?: (s: string) => void) {
   const w = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: web })
   w.webContents.on('console-message', (e) => log?.(e.message))
+  await w.loadURL(`http://127.0.0.1:${port}/?render=1`)
+  return w
+}
+
+async function ask<T>(w: BrowserWindow, call: string): Promise<T> {
+  // what fails over there is carried back as words: not every error survives the trip, and
+  // one that arrived empty once left the job waiting for good
+  const r = (await w.webContents.executeJavaScript(`window.mycut.${call}.then((v) => ({ v }), (e) => ({ e: String(e?.message || e?.name || e) }))`)) as { v: T; e?: string }
+  if (r.e !== undefined) throw new Error(/decod/i.test(r.e) ? `有一段影片解不开（档案可能坏了，或格式很特别），换个格式存一次再放进来：${r.e}` : r.e)
+  return r.v
+}
+
+/** run a function of the render page in a hidden window */
+async function hidden<T>(call: string, log?: (s: string) => void): Promise<T> {
+  const w = await renderPage(log)
   try {
-    await w.loadURL(`http://127.0.0.1:${port}/?render=1`)
-    // what fails over there is carried back as words: not every error survives the trip, and
-    // one that arrived empty once left the job waiting for good
-    const r = (await w.webContents.executeJavaScript(`window.mycut.${call}.then((v) => ({ v }), (e) => ({ e: String(e?.message || e?.name || e) }))`)) as { v: T; e?: string }
-    if (r.e !== undefined) throw new Error(/decod/i.test(r.e) ? `有一段影片解不开（档案可能坏了，或格式很特别），换个格式存一次再放进来：${r.e}` : r.e)
-    return r.v
+    return await ask<T>(w, call)
   } finally {
     w.destroy()
   }
+}
+
+/** take the people out of pictures: a few windows side by side, each with its own run of frames in order */
+async function cutPeople(pairs: [string, string][]) {
+  const n = Math.max(1, Math.min(3, Math.floor(availableParallelism() / 2), Math.ceil(pairs.length / 8)))
+  const size = Math.ceil(pairs.length / n)
+  const found: ({ share: number; sure: number } | null)[] = pairs.map(() => null)
+  let done = 0
+  await Promise.all(
+    Array.from({ length: n }, async (_, k) => {
+      const w = await renderPage()
+      try {
+        for (let i = k * size; i < Math.min(pairs.length, (k + 1) * size); i++) {
+          const [src, dst] = pairs[i]
+          await rm(dst, { force: true })
+          const r = await ask<Cut>(w, `cutFrame(${JSON.stringify((await readFile(src)).toString('base64'))}, ${i === k * size})`)
+          if (r.png) {
+            await writeFile(dst, Buffer.from(r.png, 'base64'))
+            found[i] = { share: r.share, sure: r.sure }
+          }
+          // somebody is waiting: say that it is still going
+          if (++done % 10 === 0 || done === pairs.length) process.stderr.write(`${Math.round((done / pairs.length) * 100)}% 抠人 ${done}/${pairs.length} 格\n`)
+        }
+      } finally {
+        w.destroy()
+      }
+    }),
+  )
+  // a cutout with half of the person missing is worse than none: all of them or none, so that
+  // nothing flickers and nobody disappears from a background that was swapped
+  const rough = unsure(found)
+  if (rough) await Promise.all(pairs.map(([, dst], i) => found[i] && rm(dst, { force: true })))
+  return { rough, files: pairs.map(([, dst], i) => (found[i] && !rough ? dst : null)) }
 }
 
 /** film a page whose movement is CSS animation, one exact moment per frame */
@@ -165,7 +211,7 @@ function menu() {
   )
 }
 
-async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: string; tl?: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
+async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards' | 'cutout'; pairs?: [string, string][]; folder: string; tl?: string; cards?: CardJob[]; zones?: boolean; options?: ExportOptions; times?: number[]; out?: string; result: string }) {
   let reply: unknown
   const tl = JSON.stringify(j.tl ?? '')
   try {
@@ -176,7 +222,8 @@ async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards'; folder: s
         process.stderr.write(`${Math.round(((i + 1) / j.cards!.length) * 100)}% 卡片 ${i + 1}/${j.cards!.length}\n`)
       }
       reply = { ok: true }
-    } else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})}, ${tl})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
+    } else if (j.do === 'cutout') reply = { ok: true, ...(await cutPeople(j.pairs!)) }
+    else if (j.do === 'export') reply = { ok: true, ...(await hidden<object>(`exportFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.options ?? {})}, ${tl})`, (s) => s.startsWith('@') && process.stderr.write(s.slice(1) + '\n'))) }
     else if (j.do === 'covered') reply = { ok: true, texts: await hidden<string[]>(`coveredFolder(${JSON.stringify(j.folder)}, ${tl})`) }
     else {
       const pics = await hidden<string[]>(`stillsFolder(${JSON.stringify(j.folder)}, ${JSON.stringify(j.times)}, ${!!j.zones}, ${tl})`)

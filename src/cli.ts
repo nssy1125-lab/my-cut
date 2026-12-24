@@ -14,6 +14,7 @@ import { answer } from './server/child'
 import { assetFor, clean, ensure, sourceOf, readDerived, settled, setWords, transcribe, type Derived } from './server/media'
 import { config, create, list, projectDir, read as readLine, rearrange, Refused, saveConfig, update as updateLine, write, libraries } from './server/store'
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
+import { cutList } from './shared/cutout'
 import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
 import { asks, listStyles, makePreview, noteStep, otherNote } from './server/asks'
@@ -56,6 +57,9 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
 风格
   mycut styles                             装了哪些风格、做法在哪里
   mycut add-style <zip 或文件夹…> [--replace]   装下载的风格包或别人的剪辑 skill；装过不同版本的，加 --replace 才换（旧的留备份）
+
+抠人（风格包在 Windows 上用；Mac 有自己的做法）
+  mycut cutout <清单.txt>                   清单一行一张：原图<Tab>输出.png。全在本机做，不上传
 
 整理
   mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
@@ -143,7 +147,7 @@ async function edit(dir: string, f: (p: Project) => Project | Promise<Project>):
 }
 const changed = (r: { before: Project; project: Project; etag: string }) => say(`已存（${model.duration(r.before).toFixed(2)} 秒 → ${model.duration(r.project).toFixed(2)} 秒），etag ${r.etag}`)
 
-const JOBS: Record<string, string> = { export: '导出', stills: '截画面', covered: '检查画面', cards: '做卡片' }
+const JOBS: Record<string, string> = { export: '导出', stills: '截画面', covered: '检查画面', cards: '做卡片', cutout: '抠人' }
 /** filming needs the app's own browser */
 async function app<T>(job: object): Promise<T> {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'mycut-'))
@@ -436,6 +440,19 @@ const commands: Record<string, () => Promise<void>> = {
     await mkdir(out, { recursive: true })
     const r = await app<{ files: string[] }>({ do: 'stills', folder: path.relative(config().root, dir), times, out: `${out}/`, zones: !!flag('safe') })
     for (const f of r.files) say(f)
+  },
+  // the style packs call this on Windows; a Mac has its own way, which they use there
+  async cutout() {
+    const file = rest[1] ?? fail('要写清单：mycut cutout 清单.txt（一行一张：原图<Tab>输出.png）')
+    const pairs = cutList(await readFile(file, 'utf8'))
+    for (const [src, dst] of pairs) {
+      if (!existsSync(src)) fail(`找不到图片：${src}`)
+      if (!/\.png$/i.test(dst) || path.resolve(src) === path.resolve(dst)) fail(`输出要是另一个 .png 档：${dst}`)
+    }
+    if (!pairs.length) return
+    const r = await app<{ files: (string | null)[]; rough: boolean }>({ do: 'cutout', folder: '', pairs: pairs.map(([a, b]) => [path.resolve(a), path.resolve(b)]) })
+    for (const [i, [src, dst]] of pairs.entries()) say(r.files[i] ? `${dst}\tperson` : `${src}\tnone`)
+    if (r.rough) note('注意：这批画面的背景太乱或太暗，抠不干净，所以不抠（字放在人上面）。室内、背景干净的画面效果最好')
   },
   async export() {
     const dir = dirOf(rest[1])

@@ -46,6 +46,10 @@ export const mycut = {
     await picture(folder, p)
     return stills(folder, p.project, p.derived, times, 540, 'image/png', zones)
   },
+  /** one picture, the person taken out of it; loaded only by the job that asks */
+  async cutFrame(png: string, fresh: boolean) {
+    return (await import('../engine/cutout')).cutFrame(png, fresh)
+  },
   async coveredFolder(folder: string, tl?: string) {
     return coveredTexts((await open(folder, tl)).project)
   },
