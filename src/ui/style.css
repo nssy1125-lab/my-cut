@@ -618,3 +618,6 @@ svg.curve.flat { aspect-ratio: 2; }
 .askbar .dim { color: var(--dim); }
 .askbar code, .dialog code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; -webkit-user-select: text; user-select: text; font-size: 13px; }
 .skin small.need { margin-top: 4px; color: var(--key); }
+.addstyle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 9px 12px; border: 1px dashed var(--lift2); border-radius: 10px; color: var(--dim); }
+.dialog.chooser.over { border-color: var(--key); }
+.dialog.chooser.over .addstyle { border-color: var(--key); color: var(--key); }

@@ -4,7 +4,8 @@
 
 import { connectWays } from './connect'
 import { createReadStream, createWriteStream, existsSync, watch, type FSWatcher } from 'node:fs'
-import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, stat, unlink } from 'node:fs/promises'
+import os from 'node:os'
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -15,7 +16,8 @@ import { addAsk, asks, dropAsk, listStyles, restyle } from './asks'
 import { intake } from './intake'
 import { count, kindOf, lacking } from '../shared/needs'
 import { finish, saveReplay, type ExportOptions } from './finish'
-import { fonts } from './fonts'
+import { fonts, forgetFonts } from './fonts'
+import { install } from './install'
 import { canListen } from './listen'
 import { assetFor, deepRead, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
 import { baked } from '../shared/voice'
@@ -72,6 +74,8 @@ export interface ServerOptions {
   ui: string
   /** in the app: native dialogs */
   pickFiles?: () => Promise<string[]>
+  /** in the app: choose downloaded style packs */
+  pickStyles?: () => Promise<string[]>
   pickFolder?: () => Promise<string | null>
   /** in the app: move a folder to the Trash, where it can be taken back */
   trash?: (dir: string) => Promise<void>
@@ -150,6 +154,23 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       }
       case 'GET styles':
         return json({ styles: (await listStyles()).map(({ page: _, demo, ...x }) => ({ ...x, demo: !!demo })) })
+      case 'POST pick-style':
+        return json({ paths: (await o.pickStyles?.()) ?? [] })
+      case 'PUT style-upload': {
+        // in a browser there is no path: the zip itself is sent, and installed from a passing folder
+        const name = path.basename(u.searchParams.get('name') ?? '').replace(/^\.+/, '')
+        if (!/\.zip$/i.test(name)) throw new Refused('网页里只能拖 zip。文件夹请在 MY CUT App 里拖')
+        const f = path.join(await mkdtemp(path.join(os.tmpdir(), 'mycut-upload-')), name)
+        await pipeline(req, createWriteStream(f))
+        return json({ path: f }, 201)
+      }
+      case 'POST styles-install': {
+        const b = await body<{ paths: string[]; replace?: string[] }>(req)
+        if (!Array.isArray(b.paths) || !b.paths.length || !b.paths.every((x) => typeof x === 'string' && path.isAbsolute(x))) throw new Refused('没有选风格包')
+        const r = await install(b.paths, { replace: Array.isArray(b.replace) ? b.replace : [] })
+        forgetFonts()
+        return json(r)
+      }
       case 'GET style-demo': {
         const s = (await listStyles()).find((x) => x.id === u.searchParams.get('id'))
         if (!s?.demo) throw new Refused('没有示范', 404)

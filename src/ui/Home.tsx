@@ -6,6 +6,7 @@ import { count, kindOf, lacking } from '../shared/needs'
 import { fits, SIZES } from '../shared/lines'
 import type { Way } from '../server/connect'
 import { Icon } from './icons'
+import { sortDrop, useInstall } from './Install'
 
 const ago = (t: number) => {
   const m = (Date.now() - t) / 60000
@@ -68,6 +69,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
   const [films, setFilms] = useState<(File | string)[] | null>(null)
   const [over, setOver] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const install = useInstall(() => {})
   const take = (list: File[]) => {
     const media = list.filter((f) => kindOf(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }))
     setBad(media.length ? '' : '这里只能放影片、录音和照片')
@@ -95,7 +97,14 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       className="home"
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); take([...e.dataTransfer.files]) }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        // a zip or a folder is a style pack; films and photos are to be cut
+        const { packs, rest } = sortDrop(e.dataTransfer)
+        if (packs.length) install.add(packs)
+        else take(rest)
+      }}
     >
       <header>
         <h1>MY CUT</h1>
@@ -110,7 +119,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
         <Icon n="film" size={26} />
         <div>
           <b>把影片、录音、照片拖进来，选一个风格，AI 照着剪</b>
-          <small>几段影片会照档名顺序接在一起。原档不会被改。</small>
+          <small>几段影片会照档名顺序接在一起，原档不会被改。下载的风格包（zip 或文件夹）也拖进这里装。</small>
         </div>
         <button className="primary" onClick={() => void choose()}>选档案</button>
         <input ref={input} type="file" accept="video/*,audio/*,image/*,.heic,.mkv" multiple hidden onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = '' }} />
@@ -123,6 +132,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       {making && <NewProject close={() => setMaking(false)} made={open} />}
       {dropping && <Drop p={dropping} close={() => { setDropping(null); load() }} />}
       {settings && h && <Settings h={h} close={() => { setSettings(false); load() }} />}
+      {install.view}
     </div>
   )
 }

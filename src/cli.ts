@@ -16,7 +16,8 @@ import { config, create, list, projectDir, read as readLine, rearrange, Refused,
 import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './shared/lines'
 import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
-import { asks, noteStep } from './server/asks'
+import { asks, listStyles, makePreview, noteStep, otherNote } from './server/asks'
+import { install, told } from './server/install'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完整路径要在项目文件夹里面）
@@ -50,7 +51,11 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
   mycut write <项目> <cut.json> --base <etag>        整份换掉（etag 看 show 第一行）
 
 出片
-  mycut export <项目> [--name 名字] [--nobgm] [--share] [--srt]   → <项目>/out/<名字>_v1.mp4、_v2 …
+  mycut export <项目> [--name 名字] [--nobgm] [--share] [--srt] [--style 风格]   → <项目>/out/<名字>_v1.mp4、_v2 …
+
+风格
+  mycut styles                             装了哪些风格、做法在哪里
+  mycut add-style <zip 或文件夹…> [--replace]   装下载的风格包或别人的剪辑 skill；装过不同版本的，加 --replace 才换（旧的留备份）
 
 整理
   mycut clean <项目>                       删掉可以重新生成的播放用档（原片、逐字稿、成片都留着），下次打开会重做
@@ -68,7 +73,7 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
 const args = process.argv.slice(2)
 const flags = new Map<string, string[]>()
 const rest: string[] = []
-const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head', 'how'])
+const BOOL = new Set(['empty', 'safe', 'speech', 'nobgm', 'share', 'srt', 'json', 'help', 'head', 'how', 'replace'])
 for (let i = 0; i < args.length; i++) {
   const a = args[i]
   if (!a.startsWith('--')) {
@@ -445,7 +450,25 @@ const commands: Record<string, () => Promise<void>> = {
     })
     for (const f of r.files) say(`${f.what}  ${f.path}  ${(f.bytes / 1e6).toFixed(1)} MB${f.lufs === undefined ? '' : `  ${f.lufs} LUFS  最高 ${f.peak} dB`}`)
     for (const w of r.warnings) say(`⚠ ${w}`)
-    await noteStep(dir, (await read(dir)).line.id, '剪好了', { done: true, out: r.files[0]?.path })
+    const line = (await read(dir)).line.id
+    await noteStep(dir, line, '剪好了', { done: true, out: r.files[0]?.path })
+    // a skill from somebody else has no example to show until it has cut one film
+    const style = flag('style') ?? asks(dir).find((a) => a.line === line)?.style
+    if (style && r.files[0] && (await makePreview(style, r.files[0].path))) say(`「${style}」原本没有示范片，从这支成片截了一小段当预览`)
+  },
+  async styles() {
+    const all = await listStyles()
+    if (!all.length) say('还没有装风格。下载的 zip 或文件夹拖进 MY CUT 首页，或 mycut add-style <路径>')
+    for (const s of all) say(`${s.name}  [${s.id}]${s.other ? '  别人的风格' : ''}\n   做法：${s.page}`)
+  },
+  async 'add-style'() {
+    const sources = rest.slice(1).map((x) => path.resolve(x.replace(/^~(?=[\\/]|$)/, os.homedir())))
+    if (!sources.length) fail('要写下载的 zip 或文件夹在哪里')
+    const r = await install(sources, { replace: !!flag('replace') })
+    say(told(r))
+    if (r.exists.length) say('要换成新版（旧的会留备份），同一个命令加 --replace')
+    for (const s of [...r.installed, ...r.same]) if (s.other) say(`\n「${s.name}」：${otherNote(s.dir)}`)
+    if (!r.installed.length && !r.same.length && !r.exists.length) process.exitCode = 1
   },
   async queue() {
     const all = (await list()).flatMap((p) => asks(path.join(config().root, p.folder)).filter((a) => a.state !== 'done').map((a) => ({ p, a })))
@@ -460,9 +483,11 @@ const commands: Record<string, () => Promise<void>> = {
       const at = path.join(config().root, p.folder)
       const photos = (await readdir(path.join(at, 'photos')).catch(() => [] as string[])).filter((x) => !x.startsWith('.'))
       const flagTl = tl ? ` --tl ${tl}` : ''
+      const style = (await listStyles()).find((x) => x.id === a.style)
       say(`
 ${i + 1}. 项目「${p.folder}」${tl ? `，时间线 ${tl}（每个命令都加 --tl ${tl}，MCP 工具写 tl: "${tl}"）` : ''}，${a.state === 'doing' ? `做到「${a.step}」就停了，接着做` : '还没开始'}
-   ${a.name}，做法在：${a.page}`)
+   ${a.name}，做法在：${style?.page ?? a.page}`)
+      if (style?.other) say(`   ${otherNote(path.dirname(style.page)).replaceAll('\n', '\n   ')}`)
       if (photos.length) say(`   他给的照片（还没排上时间线，照风格的做法用）在 ${path.join(at, 'photos')}：${photos.join('、')}`)
       if (a.input === 'clips') {
         say(`   这不是讲话片：不要听写，不要自己排主轨，不要 mycut new（项目已经开好，画面 ${project.width}x${project.height}）。

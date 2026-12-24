@@ -1,16 +1,18 @@
 // 选风格，叫 AI 照着剪。App 自己不剪：它把片放好、记下风格，剪的是他自己的 Claude Code 或 Codex。
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import type { Ask } from '../server/asks'
 import type { Needs } from '../shared/needs'
 import { api, q } from './api'
 import { Icon } from './icons'
+import { sortDrop, useInstall } from './Install'
 
 export interface StyleCard extends Needs {
   id: string
   name: string
   fit: string
   demo: boolean
+  other?: boolean
 }
 /** 学员在 Claude Code 或 Codex 讲的那一句 */
 export const SAY = '剪 MY CUT 里等着的片'
@@ -35,9 +37,24 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
   const [on, setOn] = useState('')
   const [busy, setBusy] = useState(false)
   const [bad, setBad] = useState('')
-  useEffect(() => {
-    void api<{ styles: StyleCard[] }>('styles').then((r) => setStyles(r.styles), (e: Error) => setBad(e.message))
-  }, [])
+  const [over, setOver] = useState(false)
+  // a preview that was replaced under the same name is asked for again
+  const [round, setRound] = useState(0)
+  const zip = useRef<HTMLInputElement>(null)
+  const load = useCallback(() => void api<{ styles: StyleCard[] }>('styles').then((r) => setStyles(r.styles), (e: Error) => setBad(e.message)), [])
+  useEffect(load, [load])
+  const install = useInstall((fresh) => {
+    load()
+    setRound((n) => n + 1)
+    if (fresh.length === 1) setOn(fresh[0])
+  })
+  const files = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return false
+    // not to the page behind, which takes films
+    e.preventDefault()
+    e.stopPropagation()
+    return true
+  }
   const start = async (style: StyleCard) => {
     setBusy(true)
     setBad('')
@@ -49,8 +66,21 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
     }
   }
   return (
-    <div className="veil" onPointerDown={(e) => !busy && e.target === e.currentTarget && close()} onKeyDown={(e) => !busy && e.key === 'Escape' && close()}>
-      <div className="dialog chooser" role="dialog" aria-label={title}>
+    <div
+      className="veil"
+      onPointerDown={(e) => !busy && e.target === e.currentTarget && close()}
+      onKeyDown={(e) => !busy && e.key === 'Escape' && close()}
+      onDragOver={(e) => files(e) && setOver(true)}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        if (!files(e)) return
+        setOver(false)
+        const { packs } = sortDrop(e.dataTransfer)
+        if (packs.length) install.add(packs)
+        else setBad('这里是装风格的：拖下载的 zip 或文件夹。影片请在首页拖')
+      }}
+    >
+      <div className={over ? 'dialog chooser over' : 'dialog chooser'} role="dialog" aria-label={title}>
         <h2>{title}</h2>
         <p className="tip">{note}</p>
         <p className="tip">鼠标移到卡片上看示范。</p>
@@ -58,21 +88,29 @@ export function StylePicker({ title, note, go, close }: { title: string; note: s
           {styles?.map((s) => (
             <button key={s.id} className={s.id === on ? 'skin on' : 'skin'} disabled={busy} aria-pressed={s.id === on} onPointerEnter={(e) => play(e.currentTarget, true)} onPointerLeave={(e) => play(e.currentTarget, false)} onFocus={(e) => play(e.currentTarget, true)} onBlur={(e) => play(e.currentTarget, false)} onClick={() => setOn(s.id)} onDoubleClick={() => void start(s)}>
               <div className="sample">
-                {s.demo ? <video src={`/api/style-demo?id=${q(s.id)}#t=0.01`} loop muted playsInline preload="metadata" /> : <span>{s.name}</span>}
+                {s.demo ? <video key={round} src={`/api/style-demo?id=${q(s.id)}&v=${round}#t=0.01`} loop muted playsInline preload="metadata" /> : <span>{s.other ? '还没有示范' : s.name}</span>}
               </div>
               <b>{s.name}</b>
+              {s.other && <span className="badge">别人的风格</span>}
               <small>{s.fit}</small>
+              {s.other && !s.demo && <small className="need">剪过第一支之后才有示范</small>}
               {s.need && <small className="need">要准备：{s.need}</small>}
             </button>
           ))}
         </div>
-        {styles && !styles.length && <p className="warn">这台电脑还没有装任何风格。把风格文件夹放进 my-cut 的 styles 里面，再开一次。</p>}
+        {styles && !styles.length && <p className="warn">这台电脑还没有装任何风格。</p>}
+        <div className="addstyle">
+          <span>把下载的风格包拖进来就装好（zip 或文件夹）</span>
+          <button disabled={busy} onClick={() => void install.choose().then((done) => done || zip.current?.click()).catch((e: Error) => setBad(e.message))}>选风格包</button>
+          <input ref={zip} type="file" accept=".zip" multiple hidden onChange={(e) => { install.add([...(e.target.files ?? [])]); e.target.value = '' }} />
+        </div>
         {bad && <p className="warn">{bad}</p>}
         <div className="buttons">
           <button autoFocus disabled={busy} onClick={close}>取消</button>
           <button className="primary" disabled={!on || busy} onClick={() => void start(styles!.find((s) => s.id === on)!)}>{busy ? '放片中…' : '就用这个'}</button>
         </div>
       </div>
+      {install.view}
     </div>
   )
 }

@@ -203,6 +203,8 @@ export default (p, m, ctx) => {
 
 `mycut look <项目> style-2` 换整套文字样式，`mycut cards` 做步骤卡、清单、输入框、留言框这些会动的卡片。怎么挑、怎么写：[styles/style-2/README.md](styles/style-2/README.md)。
 
+装下载的风格包或别人的剪辑 skill：`mycut add-style <zip 或文件夹…>`（装过不一样的版本，问过主人再加 `--replace`）。别人的 skill 第一次用，照 `mycut queue` / `add-style` 印出来的步骤做：只读不运行，写成 `MYCUT.md`，做不到的讲出来；导出带 `--style`。
+
 ## 复杂的动画
 
 3D、抠像、特别的转场，MY CUT 不做。用 HyperFrames 或其他工具渲染成**一个场景一个档**的透明影片（ProRes 4444 `.mov` 或 VP9 `.webm`），再 `mycut import` 放上轨道。字幕和音乐仍然留在 MY CUT 里，不要画进去。轨道的名字决定它在时间轴上的颜色，也决定「重播剪辑」把它算进哪一步：写「特效」「动效」「3D」「抠像」「悬浮」是特效，「转场」是转场，「大字」「标题」是文字，其他画面轨道都当成 B-roll。素材的档名要看得懂（「烧焦转场.mov」，不是「final2.mov」），它会写在片段上。

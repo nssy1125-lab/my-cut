@@ -8,6 +8,8 @@ import { api, openProject, type Derived, type ExportOptions, type Opened, type P
 
 let fonts: Promise<void> | null = null
 export const loadFonts = () => (fonts ??= api<{ fonts: FontInfo[] }>('fonts').then((r) => setFonts(r.fonts)))
+/** a style just brought fonts with it: read the list again next time */
+export const forgetFonts = () => void (fonts = null)
 
 /** the moment picked as the cover, in full size, next to the finished films */
 export async function cover(folder: string, p: Project, derived: Record<string, Derived>, t: number, tl: string) {

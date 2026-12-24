@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { listStyles, otherNote } from './server/asks'
 import { connectWays } from './server/connect'
 import { NO_VOICE } from './server/listen'
 import { readDerived, setWords } from './server/media'
@@ -263,22 +264,19 @@ return m.insert(p, t.id, { id: d.id, type: 'media', asset: a.id, start: d.at, du
   )
 }
 
-/** the styles he put into his my-cut folder; the installed app only carries style-2 */
-export async function stylesIn(folders: string[]) {
-  const found = new Map<string, string>()
-  for (const f of folders)
-    for (const d of await readdir(f, { withFileTypes: true }).catch(() => [])) {
-      const page = path.join(f, d.name, 'README.md')
-      const name = d.isDirectory() && d.name !== 'style-2' && /^# +(.+)$/m.exec(await readFile(page, 'utf8').catch(() => ''))?.[1].trim()
-      if (name && !found.has(name)) found.set(name, page)
-    }
-  return found
-}
 async function guide({ topic }: Args) {
   const at = path.join(here, '..')
   if (topic === 'styles') {
-    const more = await stylesIn([path.join(at, 'styles'), home('~/my-cut/styles'), home('~/MY CUT/styles')])
-    return `风格 2：本来就有，看 guide 的 style-2。\n${more.size ? `${[...more].map(([n, f]) => `${n}：先读 ${f}`).join('\n')}\n\n这些照它自己的 README 做，里面的命令用你的终端机工具跑。第一次用，先做「给 AI：第一次」那一段。你没有终端机工具，就告诉他要在 Claude Code 或 Codex 里做。` : '没有装别的风格。他讲的风格不在这里，就请他先到学员页下载，放进 my-cut 的 styles 文件夹。'}`
+    const more = (await listStyles()).filter((x) => x.id !== 'style-2')
+    const ours = more.filter((x) => !x.other)
+    const theirs = more.filter((x) => x.other)
+    return [
+      '风格 2：本来就有，看 guide 的 style-2。',
+      ...ours.map((x) => `${x.name}：先读 ${x.page}`),
+      ours.length ? '这些照它自己的 README 做，里面的命令用你的终端机工具跑。第一次用，先做「给 AI：第一次」那一段。你没有终端机工具，就告诉他要在 Claude Code 或 Codex 里做。' : '',
+      ...theirs.map((x) => `\n${x.name}（别人的风格）：\n${otherNote(path.dirname(x.page))}`),
+      more.length ? '' : '没有装别的风格。他讲的风格不在这里，就请他把下载的 zip 或文件夹给你（用 add_style 装），或拖进 MY CUT 首页。',
+    ].filter(Boolean).join('\n')
   }
   if (topic === 'sounds') {
     const all = await Promise.all(libraries().filter((l) => l.kind !== 'video').map(async (l) => {
@@ -377,7 +375,7 @@ return m.patchClip(p, [d.id], (c) => { const o = { ...c }; for (const k of ['gai
   })],
   ['look_at', '看成片某几秒的画面。给你自己检查用，每次改完都要看。', { ...P, times: { type: 'array', items: { type: 'number' }, minItems: 1, maxItems: 6, description: '第几秒，一次最多 6 张' }, safe: yes('标出会被 IG / FB 按钮挡住的地方，预设会标') }, ['project', 'times'], LOOK, (a) => long('拍画面', () => look(a))],
   ['check', '出片前检查：格式对不对，文字有没有被 IG / FB 的按钮挡住。', P, ['project'], LOOK, (a) => long('检查', (tell) => mycut(['check', a.project as string, ...tlOf(a)], tell))],
-  ['export', '输出成片（MP4）。你自己看过画面、check 过就可以出，再用 play 给主人看。每次都是新档，不会盖掉旧的。', { ...P, name: s('档名'), no_music: yes('多一个没有音乐的版本，给他在 IG 里自己加歌'), small: yes('多一个 30 MB 以内的'), srt: yes('多一个字幕档') }, ['project'], EDIT, (a) => long('输出成片', (tell) => mycut(['export', a.project as string, ...(a.name ? ['--name', String(a.name)] : []), ...(a.no_music ? ['--nobgm'] : []), ...(a.small ? ['--share'] : []), ...(a.srt ? ['--srt'] : []), ...tlOf(a)], tell))],
+  ['export', '输出成片（MP4）。你自己看过画面、check 过就可以出，再用 play 给主人看。每次都是新档，不会盖掉旧的。', { ...P, name: s('档名'), no_music: yes('多一个没有音乐的版本，给他在 IG 里自己加歌'), small: yes('多一个 30 MB 以内的'), srt: yes('多一个字幕档'), style: s('这条片是照哪个装好的风格剪的（guide 的 styles 里的名字）；别人的风格一定要写') }, ['project'], EDIT, (a) => long('输出成片', (tell) => mycut(['export', a.project as string, ...(a.style ? ['--style', String(a.style)] : []), ...(a.name ? ['--name', String(a.name)] : []), ...(a.no_music ? ['--nobgm'] : []), ...(a.small ? ['--share'] : []), ...(a.srt ? ['--srt'] : []), ...tlOf(a)], tell))],
   ['play', '在主人的电脑打开成片给他看。不写 file 就开最新的那条。', { project: P.project, file: s('export 给的路径') }, ['project'], EDIT, async (a) => {
     const out = path.join(projectDir(a.project as string), 'out')
     let f = a.file ? home(a.file as string) : ''
@@ -389,6 +387,7 @@ return m.patchClip(p, [d.id], (c) => { const o = { ...c }; for (const k of ['gai
     if (!process.env.MYCUT_NO_OPEN) spawn(MAC ? 'open' : WIN ? 'explorer.exe' : 'xdg-open', [f], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
     return `打开了：${f}`
   }],
+  ['add_style', '主人下载了风格包或别人的剪辑 skill（zip 或文件夹），叫你装，就用这个，不要自己解压复制。只复制档案，不运行里面任何程序。装过不同版本的会告诉你，问过他要换，才写 replace: true。', { files: { type: 'array', items: { type: 'string' }, minItems: 1, description: '下载的 zip 或文件夹的完整路径' }, replace: yes('装过不一样的版本时换成新的，旧的留备份') }, ['files'], EDIT, (a) => long('装风格', () => mycut(['add-style', ...(a.files as string[]).map(home), ...(a.replace ? ['--replace'] : [])]))],
   ['guide', '详细做法。style-2 是风格 2 和动效卡片怎么写，styles 是他装了哪些别的风格、在哪里，sounds 是有哪些音乐和音效可以放，all 是全部剪辑规矩。', { topic: { type: 'string', enum: ['style-2', 'styles', 'sounds', 'all'] } }, ['topic'], LOOK, guide],
 ]
 
@@ -399,7 +398,7 @@ const INSTRUCTIONS = `MY CUT 是主人自己电脑里的剪辑工具。他多半
 他给一条片说「帮我剪」，就照这个顺序做到底，中间不用一直问：
 1. start。逐字稿来了，先用 fix_words 改明显的错字。
 2. 找讲错重来的：重复的半句、讲到一半重来的，留最后那次完整的，一次过 cut。不确定是讲错还是故意重复，留着，等下告诉他。
-3. remove_pauses，然后 captions。他说用风格 2，先看 guide 的 style-2，照里面做；说别的风格名字，先看 guide 的 styles。
+3. remove_pauses，然后 captions。他说用风格 2，先看 guide 的 style-2，照里面做；说别的风格名字，先看 guide 的 styles。他给你风格包或 skill 的 zip、文件夹叫你装，用 add_style。
 4. B-roll、大字：他有给档案或有讲才加。音乐和音效：画面都放好以后，用 add_sounds 一次过自动放好；用别的风格剪的，那个风格会自己放，不用再叫一次。他说不要就不放。想换一首、多加一个，才看 guide 的 sounds 用 add_media。
 5. look_at 看几张，再 check，有问题自己修好。画面里没有人、是黑的、或跟他讲的对不上，先告诉他是不是给错档案。
 6. export，然后 play：成片会在他的电脑上打开。截图他在对话里不一定看得到，所以不要叫他看截图。

@@ -57,6 +57,9 @@ async function factsOf(file: string): Promise<{ family: string | null; weight: s
 
 let cache: { key: string; fonts: Font[] } | null = null
 
+/** a style was replaced in the same folder: read the font files again */
+export const forgetFonts = () => void (cache = null)
+
 export async function fonts(): Promise<Font[]> {
   const dirs = [...config().fonts, STYLES]
   const key = dirs.join('\0')
