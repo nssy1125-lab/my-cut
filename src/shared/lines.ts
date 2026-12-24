@@ -17,7 +17,12 @@ export const SIZES: [string, string, number, number][] = [
   ['4:5', 'IG 贴文', 1080, 1350],
   ['1:1', '方形', 1080, 1080],
   ['16:9', 'YouTube', 1920, 1080],
+  ['4:3', '传统横屏', 1440, 1080],
+  ['21:9', '电影宽屏', 2520, 1080],
 ]
+
+/** the sides of a picture: whole, even (video needs that), and of a size a computer can encode */
+export const fits = (n: number) => Number.isInteger(n) && n >= 64 && n <= 4096 && n % 2 === 0
 
 export type CutFile = Project & { timeline?: Line; timelines?: (Line & Body)[] }
 

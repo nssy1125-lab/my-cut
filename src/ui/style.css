@@ -27,6 +27,7 @@ button.mini { min-height: 22px; padding: 1px 7px; font-size: 12px; background: n
 button.mini:hover { color: var(--text); }
 :focus-visible { outline: 2px solid var(--key); outline-offset: 1px; }
 input:not([type]), input[type="number"], select, textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; -webkit-user-select: text; user-select: text; }
+select { appearance: none; padding-right: 30px; cursor: pointer; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%239c9c9e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 11px center; }
 input:not([type]):focus, input[type="number"]:focus, textarea:focus, select:focus { outline: none; border-color: var(--key); }
 input::placeholder, textarea::placeholder { color: #7d838c; }
 textarea { width: 100%; resize: vertical; line-height: 1.5; display: block; }
@@ -77,9 +78,14 @@ code { background: var(--lift); padding: 2px 6px; border-radius: 4px; -webkit-us
 .check { display: flex; align-items: center; gap: 8px; margin: 9px 0; }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; min-height: 28px; }
 .sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0; }
-.sizes button { flex-direction: column; height: 116px; justify-content: flex-end; gap: 2px; padding-bottom: 10px; border: 1px solid transparent; }
+.sizes button { flex-direction: column; height: 108px; justify-content: flex-end; gap: 2px; padding-bottom: 10px; border: 1px solid transparent; }
 .sizes button.on { border-color: var(--key); color: inherit; }
-.sizes i { border: 1.5px solid var(--dim); border-radius: 3px; height: 40px; max-width: 60px; margin-bottom: auto; margin-top: 12px; }
+.sizes i { border: 1.5px solid var(--dim); border-radius: 3px; flex: none; margin: auto 0; }
+.sizes i.own { border-style: dashed; }
+.wh label { flex: 1; display: flex; align-items: center; gap: 8px; }
+.wh input { flex: 1; width: 0; }
+.copyme { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.buttons.tight { justify-content: space-between; align-items: center; margin: 8px 0 0; }
 .path { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .path span { flex: 1; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .path input { width: 110px; }
@@ -442,7 +448,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .sec h5 .mini { margin-left: auto; }
 .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 label.check { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
-.sec > select { width: 100%; margin-top: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+.sec > select { width: 100%; margin-top: 8px; }
 .wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 6px; }
 .wheel { display: grid; justify-items: center; gap: 4px; min-width: 0; }
 .wheel b { font-size: 12px; font-weight: 500; color: var(--dim); }

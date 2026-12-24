@@ -3,7 +3,8 @@ import { fileUrl } from '../engine/player'
 import { api, ApiError, q, type Home as HomeData, type ProjectInfo } from './api'
 import { askLabel, StylePicker, type StyleCard } from './Styles'
 import { count, kindOf, lacking } from '../shared/needs'
-import { SIZES } from '../shared/lines'
+import { fits, SIZES } from '../shared/lines'
+import type { Way } from '../server/connect'
 import { Icon } from './icons'
 
 const ago = (t: number) => {
@@ -13,6 +14,12 @@ const ago = (t: number) => {
   if (m < 1440) return `${Math.floor(m / 60)} 小时前`
   const d = new Date(t)
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+}
+
+/** a shape drawn as large as its tile has room for */
+const shape = (w: number, h: number) => {
+  const k = Math.min(60 / w, 40 / h)
+  return { width: w * k, height: h * k }
 }
 
 const nameOf = (f: File | string) => (typeof f === 'string' ? f.split(/[\\/]/).at(-1)! : f.name)
@@ -162,10 +169,16 @@ function NewProject({ close, made }: { close: () => void; made: (f: string) => v
   const [name, setName] = useState('')
   const [size, setSize] = useState(0)
   const [fps, setFps] = useState(30)
+  // one past the presets: the user's own width and height
+  const [own, setOwn] = useState(['1080', '1920'])
+  const custom = size === SIZES.length
+  // an odd number is taken as the even one next to it
+  const even = (v: string) => Math.round(Number(v) / 2) * 2
+  const [width, height] = custom ? [even(own[0]), even(own[1])] : [SIZES[size][2], SIZES[size][3]]
   const [bad, setBad] = useState('')
   const go = async () => {
     try {
-      const r = await api<{ folder: string }>('projects', { json: { name, width: SIZES[size][2], height: SIZES[size][3], fps } })
+      const r = await api<{ folder: string }>('projects', { json: { name, width, height, fps } })
       made(r.folder)
     } catch (e) {
       setBad((e as Error).message)
@@ -173,23 +186,39 @@ function NewProject({ close, made }: { close: () => void; made: (f: string) => v
   }
   return (
     <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
-      <form className="dialog" onSubmit={(e) => { e.preventDefault(); void go() }}>
+      <form className="dialog" noValidate onSubmit={(e) => { e.preventDefault(); void go() }}>
         <h2>新项目</h2>
         <label className="field">名字<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：GPT 做 GIF" /></label>
         <div className="sizes">
           {SIZES.map(([r, n, w, hh], i) => (
             <button type="button" key={r} className={i === size ? 'on' : ''} onClick={() => setSize(i)}>
-              <i style={{ aspectRatio: `${w} / ${hh}` }} />
+              <i style={shape(w, hh)} />
               <b>{r}</b>
               <small>{n}</small>
             </button>
           ))}
+          <button type="button" className={custom ? 'on' : ''} onClick={() => { if (!custom) { setOwn([String(width), String(height)]); setSize(SIZES.length) } }}>
+            <i className="own" style={shape(4, 3)} />
+            <b>自定义</b>
+            <small>自己填大小</small>
+          </button>
         </div>
+        {custom && (
+          <>
+            <div className="field wh">
+              <label>宽<input type="number" min={64} max={4096} value={own[0]} onChange={(e) => setOwn([e.target.value, own[1]])} /></label>
+              <span>×</span>
+              <label>高<input type="number" min={64} max={4096} value={own[1]} onChange={(e) => setOwn([own[0], e.target.value])} /></label>
+              <span>像素</span>
+            </div>
+            {!(fits(width) && fits(height)) && <p className="warn">宽和高都要在 64 到 4096 之间</p>}
+          </>
+        )}
         <label className="field">每秒格数
           <select value={fps} onChange={(e) => setFps(+e.target.value)}>{[24, 25, 30, 60].map((f) => <option key={f}>{f}</option>)}</select>
         </label>
         {bad && <p className="warn">{bad}</p>}
-        <div className="buttons"><button type="button" onClick={close}>取消</button><button className="primary" disabled={!name.trim()}>开始</button></div>
+        <div className="buttons"><button type="button" onClick={close}>取消</button><button className="primary" disabled={!name.trim() || !fits(width) || !fits(height)}>开始</button></div>
       </form>
     </div>
   )
@@ -197,6 +226,32 @@ function NewProject({ close, made }: { close: () => void; made: (f: string) => v
 
 type Lib = HomeData['config']['libraries'][number]
 const KINDS: [Lib['kind'], string][] = [['music', '音乐'], ['sfx', '音效'], ['video', 'B-roll']]
+
+/** the lines that connect Claude or Codex, made for this computer, ready to copy */
+function Connect() {
+  const [ways, setWays] = useState<Way[]>([])
+  const [on, setOn] = useState('claude')
+  const [copied, setCopied] = useState('')
+  useEffect(() => void api<{ ways: Way[] }>('connect').then((r) => setWays(r.ways), () => {}), [])
+  const way = ways.find((w) => w.id === on)
+  if (!way) return null
+  const copy = () => void navigator.clipboard.writeText(way.text).then(() => setCopied(way.id), () => setCopied(''))
+  return (
+    <>
+      <h3>接给 AI（MCP）</h3>
+      <p className="tip">接一次，之后在任何对话说「帮我剪桌面那条片」就行。</p>
+      <div className="pick" role="group" aria-label="用哪一个 AI">
+        {ways.map((w) => <button key={w.id} className={w.id === on ? 'on' : ''} onClick={() => setOn(w.id)}>{w.name}</button>)}
+      </div>
+      <p className="tip">{way.where}</p>
+      <pre className="copyme">{way.text}</pre>
+      <div className="buttons tight">
+        <span className="dim">贴好后，把 AI 关掉再打开一次。</span>
+        <button onClick={copy}><Icon n={copied === way.id ? 'check' : 'copy'} size={13} /> {copied === way.id ? '复制了' : '复制'}</button>
+      </div>
+    </>
+  )
+}
 
 function Settings({ h, close }: { h: HomeData; close: () => void }) {
   const [c, setC] = useState(h.config)
@@ -225,6 +280,7 @@ function Settings({ h, close }: { h: HomeData; close: () => void }) {
     <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && close()}>
       <div className="dialog big" role="dialog" aria-label="设定">
         <h2>设定</h2>
+        <Connect />
         <h3>项目放在哪里</h3>
         {row(c.root, <button onClick={() => void pick((root) => void save({ root }))}>换文件夹</button>)}
         <h3>素材资料夹</h3>

@@ -2,13 +2,14 @@
 // served itself can use it, and it only hands out files that belong to a project,
 // a library folder or the font folders.
 
+import { connectWays } from './connect'
 import { createReadStream, createWriteStream, existsSync, watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises'
 import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { execFile } from 'node:child_process'
-import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, viewOf, type CutFile } from '../shared/lines'
+import { addLine, coverFile, dropLine, findLine, linesOf, renameLine, viewOf, type CutFile, fits } from '../shared/lines'
 import { check, duration, insert, q, type Project } from '../shared/model'
 import { addAsk, asks, dropAsk, listStyles, restyle } from './asks'
 import { intake } from './intake'
@@ -78,6 +79,9 @@ export interface ServerOptions {
   render?: (folder: string, o: ExportOptions, tl?: string) => Promise<unknown>
 }
 
+/** a side of the picture that was asked for, when one was */
+const size = (n?: number) => n === undefined || fits(n)
+
 export async function serve(o: ServerOptions): Promise<{ port: number; close: () => void }> {
   const listeners = new Map<string, Set<ServerResponse>>()
   const watchers = new Map<string, FSWatcher>()
@@ -133,12 +137,15 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
         return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: (await list()).map((x) => ({ ...x, ask: asks(path.join(config().root, x.folder)).sort((a, b) => b.at.localeCompare(a.at))[0] })), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
       case 'POST config':
         return json(await saveConfig(await body(req)))
+      case 'GET connect':
+        return json({ ways: connectWays() })
       case 'POST pick-folder':
         return json({ path: (await o.pickFolder?.()) ?? null })
       case 'POST pick-files':
         return json({ paths: (await o.pickFiles?.()) ?? [] })
       case 'POST projects': {
         const b = await body<{ name: string; width?: number; height?: number; fps?: number }>(req)
+        if (!size(b.width) || !size(b.height)) throw new Refused('画面大小不对')
         return json({ folder: path.relative(config().root, await create(b.name ?? '', b)) }, 201)
       }
       case 'GET styles':
@@ -213,7 +220,6 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
       case 'POST timelines': {
         const d = dir()
         const b = await body<{ do: 'add' | 'rename' | 'delete'; id?: string; from?: string; name?: string; width?: number; height?: number }>(req)
-        const size = (n?: number) => n === undefined || (Number.isInteger(n) && n >= 64 && n <= 4096 && n % 2 === 0)
         if (!size(b.width) || !size(b.height)) throw new Refused('画面大小不对')
         const r = await rearrange(d, (f) => {
           const has = (id?: string) => {

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { connectWays } from './server/connect'
 import { NO_VOICE } from './server/listen'
 import { readDerived, setWords } from './server/media'
 import { ENV, MAC, tool, WIN } from './server/os'
@@ -25,24 +26,9 @@ const no = (m: string): never => {
 // ---------- how to connect it ----------
 
 function how(): string {
-  const installed = path.join(os.homedir(), '.local', 'bin', 'mycut')
-  const [cmd, ...args] = !WIN && existsSync(installed) ? [installed, 'mcp'] : [process.execPath, cliFile, 'mcp']
-  const line = [cmd, ...args].map((x) => `"${x}"`).join(' ')
-  const toml = (s: string) => (s.includes("'") ? JSON.stringify(s) : `'${s}'`)
-  return `把 MY CUT 接给 AI，选你用的那个：
+  return `把 MY CUT 接给 AI，选你用的那个（App 的「设定」里也能复制）：
 
-Claude Code，贴进终端机：
-  claude mcp add --scope user my-cut -- ${line}
-
-Codex，贴进终端机：
-  codex mcp add my-cut -- ${line}
-没有 codex 指令（只装了桌面 App），就把这几行加进 ~/.codex/config.toml 最下面：
-  [mcp_servers.my-cut]
-  command = ${toml(cmd)}
-  args = [${args.map(toml).join(', ')}]
-
-Claude 桌面 App：设定 → 开发者 → 编辑设定，加进 mcpServers：
-${JSON.stringify({ mcpServers: { 'my-cut': { command: cmd, args } } }, null, 2)}
+${connectWays().map((w) => `${w.name}，${w.where}\n${w.text.replace(/^/gm, '  ')}`).join('\n\n')}
 
 接好后把 AI 关掉再开，说「帮我剪桌面那条片」。`
 }
