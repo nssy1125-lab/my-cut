@@ -36,7 +36,7 @@ describe('voice', () => {
   it('has unique timbres', () => expect(new Set(TIMBRES.map((t) => t.id)).size).toBe(TIMBRES.length))
 })
 
-it('switches 人声美化 and 人声增强 on for talking clips only, and leaves a chosen strength', () => {
+it('sets 人声美化 and 人声增强 on talking clips only, one without touching the other', () => {
   const clip = (id: string, asset: string, more = {}) => ({ id, type: 'media', asset, start: 0, in: 0, dur: 1, ...more })
   const p = {
     assets: { talk: { speech: true }, broll: {} },
@@ -46,7 +46,7 @@ it('switches 人声美化 and 人声增强 on for talking clips only, and leaves
     ],
   } as never
   const voices = (x: Project) => x.tracks.flatMap((t) => t.clips.map((c) => (c as MediaClip).voice))
-  const on = voiceTalking(p, TALKING, ['talk', 'broll'], true)
-  expect(voices(on)).toEqual([{ enhance: 75, boost: 100 }, { enhance: 40, pan: 20 }, undefined, undefined])
-  expect(voices(voiceTalking(on, { enhance: 0 }))).toEqual([{ boost: 100 }, { pan: 20 }, undefined, undefined])
+  const on = voiceTalking(p, TALKING)
+  expect(voices(on)).toEqual([{ enhance: 75, boost: 100 }, { enhance: 75, boost: 100, pan: 20 }, undefined, undefined])
+  expect(voices(voiceTalking(on, { enhance: 0 }))).toEqual([{ boost: 100 }, { boost: 100, pan: 20 }, undefined, undefined])
 })

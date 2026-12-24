@@ -24,7 +24,7 @@ export interface Voice {
   mix?: number
 }
 
-/** what talking gets when a film is handed to an AI to cut: 人声美化 and 人声增强 as usually set */
+/** the usual strengths, when 人声美化 and 人声增强 are asked for without a number */
 export const TALKING = { enhance: 75, boost: 100 }
 
 export type Channels = 'stereo' | 'left' | 'right' | 'mono' | 'swap'

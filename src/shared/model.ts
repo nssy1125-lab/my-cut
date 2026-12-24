@@ -800,11 +800,8 @@ export function setSpeed(p: Project, id: string, speed: number): Project {
   return withTrack(p, f.track.id, (t) => ({ ...t, clips: t.clips.map((o) => (o.id === id ? ({ ...set(o), dur: q(p, Math.min(dur, next - c.start)) } as Clip) : o)) }))
 }
 
-/**
- * 人声美化 and 人声增强 for the talking clips (of `assets`, or all): a number sets it, 0 takes it off,
- * nothing leaves it. With `untouched`, a clip that already has one of the two is left as it is.
- */
-export function voiceTalking(p: Project, set: { enhance?: number; boost?: number }, assets?: string[], untouched?: boolean): Project {
+/** 人声美化 and 人声增强 for every talking clip: a number sets it, 0 takes it off, nothing leaves it */
+export function voiceTalking(p: Project, set: { enhance?: number; boost?: number }): Project {
   return {
     ...p,
     tracks: p.tracks.map((t) =>
@@ -813,8 +810,7 @@ export function voiceTalking(p: Project, set: { enhance?: number; boost?: number
         : {
             ...t,
             clips: t.clips.map((c) => {
-              if (!isMedia(c) || !p.assets[c.asset]?.speech || (assets && !assets.includes(c.asset))) return c
-              if (untouched && (c.voice?.enhance || c.voice?.boost)) return c
+              if (!isMedia(c) || !p.assets[c.asset]?.speech) return c
               const voice: Voice = { ...c.voice }
               for (const k of ['enhance', 'boost'] as const) {
                 if (set[k] === undefined) continue
