@@ -17,6 +17,7 @@ import { addLine, findLine, linesOf, renameLine, viewOf, type CutFile } from './
 import { cutList } from './shared/cutout'
 import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
+import { built, SENTENCE, updateNow } from './server/update'
 import { asks, listStyles, makePreview, noteStep, otherNote } from './server/asks'
 import { install, told } from './server/install'
 import { APP_PID, sweep } from './server/temp'
@@ -70,6 +71,9 @@ const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完
 
 接给 AI（MCP）
   mycut mcp --how                          怎么接 Claude Code、Codex、Claude 桌面 App
+
+更新
+  mycut update                             有新版就下载、装好（先关掉 MY CUT 的窗口）
 
 设定
   mycut config [--root 文件夹] [--library 名字=文件夹=music|sfx|video]… [--fonts 文件夹]…
@@ -550,6 +554,10 @@ ${i + 1}. 项目「${p.folder}」${tl ? `，时间线 ${tl}（每个命令都加
     say(`清出 ${((await clean(dir)) / 1e9).toFixed(2)} GB`)
   },
   mcp: () => serveMcp(!!flag('how')),
+  async update() {
+    const b = built() ?? fail(`这一份不知道自己是从哪个文件夹装的，不能自己更新。照这句做：${SENTENCE}`)
+    say((await updateNow(b, note)) ? '更新好了。Claude 或 Codex 要关掉再打开一次，才会用到新版。' : '已经是最新的了（或者连不上 GitHub）。')
+  },
   async config() {
     const patch: Parameters<typeof saveConfig>[0] = {}
     if (flag('root')) patch.root = path.resolve(flag('root')!)

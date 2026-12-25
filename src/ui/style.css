@@ -595,6 +595,11 @@ svg.curve.flat { aspect-ratio: 2; }
 .tones .tone.nil::after { content: ""; position: absolute; left: 50%; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: #cfcfcf; transform: rotate(45deg); }
 
 /* ---------- 丢片进来、选风格、等 AI 剪 ---------- */
+.newer { display: flex; align-items: center; gap: 16px; padding: 14px 18px; margin: 6px 0 14px; border-radius: 12px; background: var(--side); border: 1px solid var(--key); }
+.newer > div { flex: 1; min-width: 0; }
+.newer b { display: block; }
+.newer small { color: var(--dim); }
+.newer .copyme { margin-top: 8px; max-height: 140px; overflow: auto; }
 .give { display: flex; align-items: center; gap: 16px; padding: 22px 24px; margin: 6px 0 24px; border: 1px dashed var(--lift2); border-radius: 12px; color: var(--dim); }
 .give.over { border-color: var(--key); color: var(--key); background: rgba(0, 193, 205, 0.08); }
 .give div { flex: 1; min-width: 0; }

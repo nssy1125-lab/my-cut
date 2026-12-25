@@ -1,10 +1,19 @@
 ﻿# Build MY CUT on this Windows computer and put it on the desktop. Run again to update.
+# -Reopen <pid>: started by the app itself; waits until it has closed and opens it again at the end.
+param([int]$Reopen = 0)
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 $here = $PSScriptRoot
 Set-Location -LiteralPath $here
 
-function Stop-Here($say) { Write-Host $say -ForegroundColor Red; exit 1 }
+function Stop-Here($say) {
+  Write-Host $say -ForegroundColor Red
+  if ($Reopen) {
+    Write-Host "更新没有完成。到 $here 点两下 install.cmd 再试一次；还是不行，把上面的字贴给 Claude 或 Codex。" -ForegroundColor Yellow
+    if (-not $env:CI) { Read-Host '按 Enter 关掉这个窗口' | Out-Null }
+  }
+  exit 1
+}
 # a tool that was just installed is only on the PATH of new windows
 function Update-Path {
   # each folder once: cmd stops reading a PATH that is too long
@@ -21,7 +30,12 @@ function Get-Tool($name, $id) {
 }
 
 $electron = Join-Path $here 'node_modules\electron\dist\electron.exe'
-if (Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $electron }) { Stop-Here 'MY CUT 正开着。请先关掉，再运行一次。' }
+function Test-Open { [bool](Get-Process electron -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $electron }) }
+if ($Reopen) {
+  Write-Host 'MY CUT 正在更新，大约几分钟。做好会自己打开，先不要关这个窗口。' -ForegroundColor Cyan
+  for ($i = 0; $i -lt 120 -and (Test-Open); $i++) { Start-Sleep -Milliseconds 500 }
+}
+if (Test-Open) { Stop-Here 'MY CUT 正开着。请先关掉，再运行一次。' }
 
 Write-Host '1/4 检查要用的工具'
 Update-Path
@@ -83,3 +97,4 @@ if (-not (Has 'ffmpeg')) { Write-Host '还差 ffmpeg，没有它不能导入影�
 if (-not (Has 'uv')) { Write-Host '还差 uv，没有它不能自动听写：winget install astral-sh.uv' -ForegroundColor Yellow }
 Write-Host '装好了。点两下桌面上的 MY CUT。' -ForegroundColor Green
 Write-Host '要叫 Claude 或 Codex 帮你剪：先把它关掉再打开一次，它才找得到 mycut。'
+if ($Reopen) { Start-Process -FilePath $electron -ArgumentList ('"' + $here + '"') -WorkingDirectory $here }

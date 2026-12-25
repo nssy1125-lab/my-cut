@@ -22,6 +22,7 @@ import { canListen } from './listen'
 import { assetFor, deepRead, ensure, setWords, sourceOf, stretch, transcribe, treat, type Derived } from './media'
 import { baked } from '../shared/voice'
 import { HOW, MAC, rename, tool, WIN } from './os'
+import type { Updater } from './update'
 import { config, create, FILE, inside, list, projectDir, read, rearrange, Refused, saveConfig, write, libraries } from './store'
 
 const TYPES: Record<string, string> = {
@@ -81,6 +82,8 @@ export interface ServerOptions {
   trash?: (dir: string) => Promise<void>
   /** render a project without a window */
   render?: (folder: string, o: ExportOptions, tl?: string) => Promise<unknown>
+  /** in the app: newer versions */
+  updater?: Updater
 }
 
 /** a side of the picture that was asked for, when one was */
@@ -138,9 +141,13 @@ export async function serve(o: ServerOptions): Promise<{ port: number; close: ()
     const route = `${get ? 'GET' : req.method} ${at.slice(5)}`
     switch (route) {
       case 'GET home':
-        return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: (await list()).map((x) => ({ ...x, ask: asks(path.join(config().root, x.folder)).sort((a, b) => b.at.localeCompare(a.at))[0] })), native: !!o.pickFiles, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
+        return json({ app: 'my-cut', config: config(), libraries: libraries(), projects: (await list()).map((x) => ({ ...x, ask: asks(path.join(config().root, x.folder)).sort((a, b) => b.at.localeCompare(a.at))[0] })), native: !!o.pickFiles, update: o.updater?.news, tools: { ffmpeg: !!tool('ffmpeg'), words: canListen(), how: HOW } })
       case 'POST config':
         return json(await saveConfig(await body(req)))
+      case 'POST update':
+        if (!o.updater) throw new Refused('要在 MY CUT App 里才能更新')
+        await ((await body<{ do: string }>(req)).do === 'reopen' ? o.updater.reopen() : o.updater.start())
+        return json({ ok: true })
       case 'GET connect':
         return json({ ways: connectWays() })
       case 'POST pick-folder':

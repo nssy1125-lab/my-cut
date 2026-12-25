@@ -1,6 +1,7 @@
 import type { ExportOptions } from '../server/finish'
 import type { Derived } from '../server/media'
 import type { Config, LineInfo, ProjectInfo, Read } from '../server/store'
+import type { News } from '../server/update'
 import type { Asset, Project } from '../shared/model'
 
 export const CLIENT = Math.random().toString(36).slice(2)
@@ -29,6 +30,8 @@ export interface Home {
   config: Config
   projects: ProjectInfo[]
   native: boolean
+  /** only in the app */
+  update?: News
   tools: { ffmpeg: boolean; words: boolean; how: { ffmpeg: string; uv: string } }
 }
 export interface Opened extends Read {

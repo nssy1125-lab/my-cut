@@ -5,6 +5,7 @@ import { askLabel, StylePicker, type StyleCard } from './Styles'
 import { count, kindOf, lacking } from '../shared/needs'
 import { fits, SIZES } from '../shared/lines'
 import type { Way } from '../server/connect'
+import type { News } from '../server/update'
 import { Icon } from './icons'
 import { sortDrop, useInstall } from './Install'
 
@@ -113,6 +114,7 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
           <button className="primary" onClick={() => setMaking(true)}><Icon n="plus" /> 新项目</button>
         </div>
       </header>
+      {h?.update && h.update.state !== 'none' && <Newer u={h.update} again={load} />}
       {bad && <p className="warn">{bad}</p>}
       {h && !h.tools.ffmpeg && <p className="warn">这台电脑还没有 ffmpeg，影片处理不了。打开「终端机」，贴上 <code>{h.tools.how.ffmpeg}</code> 按 Enter，装好后重新打开 MY CUT。</p>}
       <div className={over ? 'give over' : 'give'}>
@@ -133,6 +135,35 @@ export function Home({ open, error }: { open: (folder: string) => void; error: s
       {dropping && <Drop p={dropping} close={() => { setDropping(null); load() }} />}
       {settings && h && <Settings h={h} close={() => { setSettings(false); load() }} />}
       {install.view}
+    </div>
+  )
+}
+
+/** there is a newer version: one button gets it */
+function Newer({ u, again }: { u: News; again: () => void }) {
+  const [bad, setBad] = useState('')
+  const go = (what: 'start' | 'reopen') => {
+    setBad('')
+    void api('update', { json: { do: what } }).then(again, (e: Error) => setBad(e.message))
+  }
+  const say = {
+    none: ['', ''],
+    new: ['MY CUT 有新版', u.closes ? 'MY CUT 会先关掉，更新大约几分钟，做好自己再打开。项目和设定不会动。' : '更新大约几分钟，这段时间可以继续剪。项目和设定不会动。'],
+    working: ['正在更新', u.closes ? `${u.note}。等一下 MY CUT 会自己关掉再打开。` : `${u.note}。可以继续剪，好了会在这里告诉你。`],
+    ready: ['新版准备好了', '重新打开 MY CUT 就换成新版，几秒就好。'],
+    failed: ['这次没有更新成功', '现在这个版本照样可以用。'],
+  }[u.state]
+  return (
+    <div className="newer" role="status">
+      <div>
+        <b>{say[0]}</b>
+        <small>{say[1]}</small>
+        {u.state === 'failed' && <pre className="copyme">{u.note}</pre>}
+        {bad && <p className="warn">{bad}</p>}
+      </div>
+      {u.state === 'new' && <button className="primary" onClick={() => go('start')}>更新</button>}
+      {u.state === 'ready' && <button className="primary" onClick={() => go('reopen')}>重新打开</button>}
+      {u.state === 'failed' && <button onClick={() => go('start')}>再试一次</button>}
     </div>
   )
 }
@@ -309,6 +340,7 @@ function Settings({ h, close }: { h: HomeData; close: () => void }) {
         {c.fonts.map((f) => row(f, null, () => void save({ fonts: c.fonts.filter((x) => x !== f) })))}
         <button onClick={() => void pick((p) => void save({ fonts: [...new Set([...c.fonts, p])] }))}><Icon n="plus" size={13} /> 加字体文件夹</button>
         <p className="tip">自动听写：{h.tools.words ? '可以用（在这台电脑上跑，不上传）' : `还不能用，要在终端机装 uv（${h.tools.how.uv}）`}</p>
+        {h.update && <label className="check"><input type="checkbox" checked={c.updates !== false} onChange={(e) => void save({ updates: e.target.checked })} /> 有新版的时候告诉我（会连去 GitHub 看，不会传任何资料）</label>}
         {bad && <p className="warn">{bad}</p>}
         <div className="buttons"><button className="primary" onClick={close}>完成</button></div>
       </div>

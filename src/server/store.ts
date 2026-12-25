@@ -29,9 +29,11 @@ export interface Config {
   fonts: string[]
   /** the look of texts in a new project */
   styles?: Project['styles']
+  /** false: do not look on GitHub whether there is a newer version */
+  updates?: boolean
 }
 
-const HOME_DIR = process.env.MYCUT_HOME || path.join(os.homedir(), '.mycut')
+export const HOME_DIR = process.env.MYCUT_HOME || path.join(os.homedir(), '.mycut')
 const configFile = () => path.join(HOME_DIR, 'config.json')
 
 export function config(): Config {

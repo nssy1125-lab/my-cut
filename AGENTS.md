@@ -28,6 +28,10 @@
 
 Mac 跑 `./install.sh`，Windows 跑 `cmd /c install.cmd`。前面要有什么、卡住怎么办在 [INSTALL.md](INSTALL.md)。要密码、要他按允许的地方，停下来给他自己做。装完告诉他 App 在哪里打开（Mac 在「应用程序」，Windows 在桌面）。第一次打开要选放项目的文件夹；他想直接在这里开始，就问他放哪里，用 `mycut config --root <文件夹>`。
 
+## 他要更新
+
+请他先关掉 MY CUT 的窗口（Mac 按 ⌘Q），再用 MCP 的 `update`，或跑 `mycut update`。没有这个指令就是旧版：在这个文件夹 `git pull`，再装一次。它说文件夹里有改过的档案，先看 `git status`，问过他才处理，不要直接丢掉。更新完请他把 AI 关掉再开。
+
 ## 他要接 MCP（在任何对话都可以叫你剪）
 
 接了之后，他在哪个文件夹、Claude 桌面 App 或 Codex，讲一句「帮我剪这条片」就可以，不用打开 MY CUT。

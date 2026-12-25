@@ -21,6 +21,14 @@ const alive = (pid: number) => {
   }
 }
 
+/** is the command line exporting or drawing something right now? */
+export async function working(tmp: string): Promise<boolean> {
+  return (await readdir(tmp).catch(() => [])).some((name) => {
+    const m = JOB.exec(name)
+    return !!m && alive(Number(m[1]))
+  })
+}
+
 /** remove the folders of jobs that are over, for at most `ms`; how many went */
 export async function sweep(tmp: string, ms = Infinity): Promise<number> {
   const until = Date.now() + ms

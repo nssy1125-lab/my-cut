@@ -8,7 +8,9 @@ import { serve } from '../server/http'
 import type { ExportOptions } from '../server/finish'
 import type { CardJob } from '../server/cards'
 import { ENV, HOW, MAC, rename, tool } from '../server/os'
-import { sweep } from '../server/temp'
+import { config } from '../server/store'
+import { sweep, working } from '../server/temp'
+import { built, Updater } from '../server/update'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -140,6 +142,13 @@ async function film(j: CardJob) {
   }
 }
 
+/** films being made for somebody else than the window */
+let filming = 0
+const updater = new Updater(built(), { quit: () => app.quit(), busy: async () => filming > 0 || (await working(tmpdir())) })
+function lookForNews() {
+  if (config().updates !== false) void updater.look().catch(() => {})
+}
+
 async function start(wanted: number) {
   const s = await serve({
     port: wanted,
@@ -149,7 +158,15 @@ async function start(wanted: number) {
     pickStyles: async () => (await dialog.showOpenDialog(win!, { title: '选下载的风格包', properties: ['openFile', 'multiSelections', ...(MAC ? ['openDirectory' as const] : [])], filters: [{ name: '风格包', extensions: ['zip', 'md'] }] })).filePaths,
     trash: (dir: string) => shell.trashItem(dir),
     pickFolder: async () => (await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null,
-    render: (folder: string, o: ExportOptions, tl?: string) => hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)}, ${JSON.stringify(tl ?? '')})`),
+    render: async (folder: string, o: ExportOptions, tl?: string) => {
+      filming++
+      try {
+        return await hidden(`exportFolder(${JSON.stringify(folder)}, ${JSON.stringify(o)}, ${JSON.stringify(tl ?? '')})`)
+      } finally {
+        filming--
+      }
+    },
+    updater: job ? undefined : updater,
   })
   port = s.port
   // the replay films its own page, nothing else on the screen
@@ -277,6 +294,8 @@ else {
       menu()
       open()
       void sweep(tmpdir())
+      lookForNews()
+      setInterval(lookForNews, 6 * 3_600_000)
     })
     .catch((e: Error) => {
       dialog.showErrorBox('MY CUT 打不开', e.message)

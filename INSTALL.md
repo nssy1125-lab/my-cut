@@ -10,7 +10,9 @@
 
 它会问你可不可以执行几个命令，看过再允许。要输入密码的时候它会停下来给你自己输入。
 
-**已经装过，要更新：** 先关掉 MY CUT（Mac 按 ⌘Q），再新开一个对话，贴上这句：
+**已经装过，要更新：** 打开 MY CUT，首页有「有新版」就按 **更新**，不用做别的。接了 MCP 的，跟 Claude 或 Codex 说「更新 MY CUT」也可以。
+
+没有看过「有新版」的，是 2026 年 12 月 25 日以前装的，要先这样更新一次，以后就会自己提醒。先关掉 MY CUT（Mac 按 ⌘Q），再新开一个对话，贴上这句：
 
 > 帮我更新 MY CUT：到我用户文件夹里的 my-cut，git pull，再按 INSTALL.md 的「更新」那段重新安装。
 
@@ -92,7 +94,7 @@ cd ~/my-cut && ./install.sh
 
 ## 更新（Mac）
 
-先按 ⌘Q 关掉 MY CUT，再运行：
+首页出现「有新版」就按 **更新**，建好再按 **重新打开**，中间可以继续剪。自己来的话，先按 ⌘Q 关掉 MY CUT，再运行：
 
 ```bash
 cd ~/my-cut && git pull && ./install.sh
@@ -138,7 +140,7 @@ git clone https://github.com/nssy1125-lab/my-cut.git "$HOME\my-cut"
 
 ## 更新（Windows）
 
-先关掉 MY CUT，再运行：
+首页出现「有新版」就按 **更新**。MY CUT 会关掉，开一个窗口跑几分钟，做好自己再打开。自己来的话，先关掉 MY CUT，再运行：
 
 ```powershell
 cd "$HOME\my-cut"; git pull; .\install.cmd

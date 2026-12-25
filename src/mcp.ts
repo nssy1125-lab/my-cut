@@ -14,7 +14,8 @@ import { connectWays } from './server/connect'
 import { NO_VOICE } from './server/listen'
 import { readDerived, setWords } from './server/media'
 import { ENV, MAC, tool, WIN } from './server/os'
-import { FILE, inside, projectDir, read, Refused, write, libraries } from './server/store'
+import { config, FILE, inside, projectDir, read, Refused, write, libraries } from './server/store'
+import { built, newerToday } from './server/update'
 import { end, type Word } from './shared/model'
 import { TALKING } from './shared/voice'
 
@@ -388,6 +389,7 @@ return m.patchClip(p, [d.id], (c) => { const o = { ...c }; for (const k of ['gai
     return `打开了：${f}`
   }],
   ['add_style', '主人下载了风格包或别人的剪辑 skill（zip 或文件夹），叫你装，就用这个，不要自己解压复制。只复制档案，不运行里面任何程序。装过不同版本的会告诉你，问过他要换，才写 replace: true。', { files: { type: 'array', items: { type: 'string' }, minItems: 1, description: '下载的 zip 或文件夹的完整路径' }, replace: yes('装过不一样的版本时换成新的，旧的留备份') }, ['files'], EDIT, (a) => long('装风格', () => mycut(['add-style', ...(a.files as string[]).map(home), ...(a.replace ? ['--replace'] : [])]))],
+  ['update', '把 MY CUT 更新到最新版，要几分钟。主人讲了要更新才用。他要先关掉 MY CUT 的窗口（Mac 按 ⌘Q）。项目和设定不会动。', {}, [], { ...EDIT, openWorldHint: true }, () => long('更新 MY CUT', (tell) => mycut(['update'], tell))],
   ['guide', '详细做法。style-2 是风格 2 和动效卡片怎么写，styles 是他装了哪些别的风格、在哪里，sounds 是有哪些音乐和音效可以放，all 是全部剪辑规矩。', { topic: { type: 'string', enum: ['style-2', 'styles', 'sounds', 'all'] } }, ['topic'], LOOK, guide],
 ]
 
@@ -431,6 +433,19 @@ function wrong(k: string, v: unknown, p: Schema): string | undefined {
   }
 }
 
+// a newer version is mentioned once, after something is finished, never in the middle of the work
+const NEWS_AFTER = new Set(['list', 'export', 'play', 'waiting', 'wait'])
+let fresh = false
+function lookForNews() {
+  const b = config().updates === false ? null : built()
+  if (b) void newerToday(b).then((c) => (fresh = !!c), () => {})
+}
+function news() {
+  if (!fresh) return []
+  fresh = false
+  return [{ type: 'text', text: '（另外：MY CUT 有新版。这次的事做完后跟主人提一句，他说要更新才用 update。不要自己更新。）' }]
+}
+
 async function answer(method: string, p: Args = {}): Promise<unknown> {
   if (method === 'initialize') return { protocolVersion: VERSIONS.includes(p.protocolVersion as string) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'my-cut', title: 'MY CUT', version: '1.0.0' }, instructions: INSTRUCTIONS }
   if (method === 'ping') return {}
@@ -448,7 +463,8 @@ async function answer(method: string, p: Args = {}): Promise<unknown> {
     // a name that starts with -- would be read as an option
     for (const k of ['project', 'tl', 'name', 'from', 'lang', 'size']) if (typeof a[k] === 'string' && (a[k] as string).startsWith('-')) no(`${k} 不能用 - 开头`)
     const r = await t[5](a)
-    return typeof r === 'string' ? { content: [{ type: 'text', text: r }] } : r
+    if (typeof r !== 'string') return r
+    return { content: [{ type: 'text', text: r }, ...(NEWS_AFTER.has(t[0]) && !r.startsWith('还在做') ? news() : [])] }
   } catch (e) {
     return { content: [{ type: 'text', text: (e as Error).message }], isError: true }
   }
@@ -457,6 +473,7 @@ async function answer(method: string, p: Args = {}): Promise<unknown> {
 export async function serveMcp(asked: boolean): Promise<void> {
   if (asked || process.stdin.isTTY) return void process.stdout.write(how() + '\n')
   const put = (o: object) => void process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n')
+  lookForNews()
   readline.createInterface({ input: process.stdin }).on('line', async (l) => {
     if (!l.trim()) return
     let m: { id?: unknown; method?: unknown; params?: Args }
