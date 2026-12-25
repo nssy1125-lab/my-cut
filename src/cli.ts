@@ -3,7 +3,7 @@
 // the project open shows the change at once.
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile, readdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,6 +19,7 @@ import type { Asset, Project, Word } from './shared/model'
 import { serveMcp } from './mcp'
 import { asks, listStyles, makePreview, noteStep, otherNote } from './server/asks'
 import { install, told } from './server/install'
+import { APP_PID, sweep } from './server/temp'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const HELP = `mycut：MY CUT 的命令行（项目写文件夹名字就好，完整路径要在项目文件夹里面）
@@ -150,8 +151,25 @@ const changed = (r: { before: Project; project: Project; etag: string }) => say(
 const JOBS: Record<string, string> = { export: '导出', stills: '截画面', covered: '检查画面', cards: '做卡片', cutout: '抠人' }
 /** filming needs the app's own browser */
 async function app<T>(job: object): Promise<T> {
-  const tmp = await mkdtemp(path.join(os.tmpdir(), 'mycut-'))
+  // what cut-off jobs left behind; a few seconds at most, the rest goes next time
+  await sweep(os.tmpdir(), 5000)
+  // everything this job writes, the app's own profile included, goes in here
+  const tmp = await mkdtemp(path.join(os.tmpdir(), `mycut-cli-${process.pid}-`))
   const result = path.join(tmp, 'result.json')
+  let child: ReturnType<typeof spawn> | undefined
+  // `| head`, an error nobody caught, Ctrl+C, a tool that ran out of patience: all end here
+  const drop = () => {
+    child?.kill('SIGKILL')
+    try {
+      rmSync(tmp, { recursive: true, force: true, maxRetries: 5 })
+    } catch {
+      // still held: the next run sweeps it
+    }
+  }
+  const stop = (s: NodeJS.Signals) => process.exit(128 + (os.constants.signals[s] ?? 0))
+  const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32' ? (['SIGBREAK'] as const) : [])]
+  process.on('exit', drop)
+  for (const s of signals) process.on(s, stop)
   try {
     const packed = !!process.versions.electron
     const bin = packed ? process.execPath : (await import('electron')).default as unknown as string
@@ -160,14 +178,18 @@ async function app<T>(job: object): Promise<T> {
     // in a file: Windows has no room for a long command line
     const arg = `--cli=${path.join(tmp, 'job.json')}`
     await writeFile(path.join(tmp, 'job.json'), JSON.stringify({ tl: flag('tl'), ...job, result }))
-    const c = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    const c = (child = spawn(bin, packed ? [arg] : [path.join(here, '..'), arg], { env, stdio: ['ignore', 'ignore', 'pipe'] }))
+    if (c.pid) await writeFile(path.join(tmp, APP_PID), String(c.pid))
     const what = JOBS[(job as { do: string }).do] ?? 'App '
     const said = await answer(c, result, { what, onLine: (l) => /^\d+%/.test(l) && note(l) })
     const r = JSON.parse(said ?? '{"ok":false,"error":"App 没有回应"}') as { ok: boolean; error?: string }
     if (!r.ok) fail(r.error ?? '失败')
     return r as T
   } finally {
-    await rm(tmp, { recursive: true, force: true, maxRetries: 5 })
+    process.off('exit', drop)
+    for (const s of signals) process.off(s, stop)
+    // a finished job is not a failed one because a file is still held
+    await rm(tmp, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
   }
 }
 

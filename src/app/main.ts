@@ -8,11 +8,12 @@ import { serve } from '../server/http'
 import type { ExportOptions } from '../server/finish'
 import type { CardJob } from '../server/cards'
 import { ENV, HOW, MAC, rename, tool } from '../server/os'
+import { sweep } from '../server/temp'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { availableParallelism } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import type { Cut } from '../engine/cutout'
 import { unsure } from '../shared/cutout'
 
@@ -242,8 +243,23 @@ async function cli(j: { do: 'export' | 'stills' | 'covered' | 'cards' | 'cutout'
 if (job) {
   app.dock?.hide()
   app.on('window-all-closed', () => {}) // stay until the answer is written
-  // its own profile: the window may be open at the same time
-  app.setPath('userData', path.join(app.getPath('temp'), `mycut-cli-${process.pid}`))
+  // whoever asked may be cut off: then nobody waits for an answer, and writing to them
+  // would leave this app behind for good
+  const asker = process.ppid
+  process.stderr.on('error', () => app.exit(1))
+  setInterval(() => {
+    try {
+      process.kill(asker, 0)
+    } catch {
+      app.exit(1)
+    }
+  }, 1000)
+  // its own profile: the window may be open at the same time. Inside the job's folder,
+  // which the command line removes; and no web cache, the films are on this computer
+  const profile = path.join(path.dirname(job), 'profile')
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  app.commandLine.appendSwitch('disable-http-cache')
   void app.whenReady().then(() => cli(JSON.parse(readFileSync(job, 'utf8'))))
 } else if (!app.requestSingleInstanceLock()) app.quit()
 else {
@@ -260,6 +276,7 @@ else {
     .then(() => {
       menu()
       open()
+      void sweep(tmpdir())
     })
     .catch((e: Error) => {
       dialog.showErrorBox('MY CUT 打不开', e.message)
