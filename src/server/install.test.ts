@@ -61,46 +61,55 @@ const save = (name: string, parts: Part[]) => {
 }
 const pack = (top: string, version = '一'): Part[] => [
   { name: `${top}先看这个.md`, data: '# 上课用', utf8: true },
-  { name: `${top}clean-talk/README.md`, data: `# 风格 1：精简字幕\n\n版本${version}`, utf8: true },
-  { name: `${top}clean-talk/style.json`, data: '{"input":"talk"}' },
-  { name: `${top}clean-talk/demo.mp4`, data: 'video' },
-  { name: `${top}clean-talk/fonts/A.ttf`, data: 'font' },
-  { name: `${top}clean-talk/图片/中文名.txt`, data: '好', utf8: true },
-  { name: `__MACOSX/${top}clean-talk/._README.md`, data: 'junk' },
-  { name: `${top}lifestyle/README.md`, data: '# 风格 9：生活vlog踩点', utf8: true },
-  { name: `${top}lifestyle/make.mjs`, data: 'throw new Error("never run")' },
+  { name: `${top}collage/README.md`, data: `# 风格 1：精简字幕\n\n版本${version}`, utf8: true },
+  { name: `${top}collage/style.json`, data: '{"input":"talk"}' },
+  { name: `${top}collage/demo.mp4`, data: 'video' },
+  { name: `${top}collage/fonts/A.ttf`, data: 'font' },
+  { name: `${top}collage/图片/中文名.txt`, data: '好', utf8: true },
+  { name: `__MACOSX/${top}collage/._README.md`, data: 'junk' },
+  { name: `${top}white-card/README.md`, data: '# 风格 9：生活vlog踩点', utf8: true },
+  { name: `${top}white-card/make.mjs`, data: 'throw new Error("never run")' },
 ]
 
 describe('installing style packs', () => {
+  it('leaves the styles that come with the app alone', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'mycut-own-'))
+    mkdirSync(path.join(dir, 'lifestyle'))
+    writeFileSync(path.join(dir, 'lifestyle', 'README.md'), '# 风格 9：生活vlog踩点\n')
+    writeFileSync(path.join(dir, 'lifestyle', 'make.mjs'), '')
+    const r = await install([dir], { target: path.join(dir, 'styles'), folders: [], replace: true })
+    expect(r.installed).toEqual([])
+    expect(r.problems.join()).toContain('本来就有')
+  })
   it('takes a wrapped zip, registers fonts beside the ones there, and asks before replacing', async () => {
     const target = path.join(tmp(), '我的 剪辑', 'styles')
     const mine = tmp()
     await saveConfig({ fonts: [mine] })
     const first = await install([save('ai-edit-styles-class.zip', pack('ai-edit-styles-class/'))], { target, folders: [target] })
     expect(first.problems).toEqual([])
-    expect(first.installed.map((x) => x.id)).toEqual(['clean-talk', 'lifestyle'])
-    expect(readFileSync(path.join(target, 'clean-talk', '图片', '中文名.txt'), 'utf8')).toBe('好')
-    expect(existsSync(path.join(target, 'clean-talk', '._README.md'))).toBe(false)
-    expect(config().fonts).toEqual([mine, path.join(target, 'clean-talk', 'fonts')])
+    expect(first.installed.map((x) => x.id)).toEqual(['collage', 'white-card'])
+    expect(readFileSync(path.join(target, 'collage', '图片', '中文名.txt'), 'utf8')).toBe('好')
+    expect(existsSync(path.join(target, 'collage', '._README.md'))).toBe(false)
+    expect(config().fonts).toEqual([mine, path.join(target, 'collage', 'fonts')])
     const shown = await listStyles([target])
     expect(shown.map((s) => s.name)).toEqual(['风格 1：精简字幕', '风格 9：生活vlog踩点'])
-    expect(shown[0].demo).toBe(path.join(target, 'clean-talk', 'demo.mp4'))
+    expect(shown[0].demo).toBe(path.join(target, 'collage', 'demo.mp4'))
 
     const again = await install([save('same.zip', pack(''))], { target, folders: [target] })
     expect([again.installed.length, again.same.length, again.exists.length]).toEqual([0, 2, 0])
 
     const newer = save('newer.zip', pack('', '二'))
     const asked = await install([newer], { target, folders: [target] })
-    expect(asked.exists.map((x) => x.id)).toEqual(['clean-talk'])
-    expect(readFileSync(path.join(target, 'clean-talk', 'README.md'), 'utf8')).toContain('版本一')
+    expect(asked.exists.map((x) => x.id)).toEqual(['collage'])
+    expect(readFileSync(path.join(target, 'collage', 'README.md'), 'utf8')).toContain('版本一')
 
-    const swapped = await install([newer], { target, folders: [target], replace: ['clean-talk'] })
-    expect(swapped.installed.map((x) => x.id)).toEqual(['clean-talk'])
-    expect(readFileSync(path.join(target, 'clean-talk', 'README.md'), 'utf8')).toContain('版本二')
+    const swapped = await install([newer], { target, folders: [target], replace: ['collage'] })
+    expect(swapped.installed.map((x) => x.id)).toEqual(['collage'])
+    expect(readFileSync(path.join(target, 'collage', 'README.md'), 'utf8')).toContain('版本二')
     expect(readFileSync(path.join(swapped.backups[0], 'README.md'), 'utf8')).toContain('版本一')
     expect(path.dirname(swapped.backups[0])).toBe(path.join(path.dirname(target), 'styles-backup'))
-    expect(readdirSync(target)).toEqual(['clean-talk', 'lifestyle'])
-    expect(config().fonts).toEqual([mine, path.join(target, 'clean-talk', 'fonts')])
+    expect(readdirSync(target)).toEqual(['collage', 'white-card'])
+    expect(config().fonts).toEqual([mine, path.join(target, 'collage', 'fonts')])
   })
 
   it('reads the Chinese names a Windows zip writes without saying so', async () => {
@@ -155,11 +164,11 @@ describe('installing style packs', () => {
 
   it('finds styles that were copied in still inside their wrapper', async () => {
     const styles = tmp()
-    for (const id of ['clean-talk', 'red-glass']) {
+    for (const id of ['collage', 'red-glass']) {
       mkdirSync(path.join(styles, 'ai-edit-styles-class', id), { recursive: true })
       writeFileSync(path.join(styles, 'ai-edit-styles-class', id, 'README.md'), `# ${id}`)
     }
-    expect((await listStyles([styles])).map((s) => s.id)).toEqual(['clean-talk', 'red-glass'])
+    expect((await listStyles([styles])).map((s) => s.id)).toEqual(['collage', 'red-glass'])
   })
 })
 

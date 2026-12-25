@@ -120,9 +120,17 @@ Windows 把 ⌘ 换成 Ctrl。完整的快捷键表：右上角**快捷键**，�
 
 - 下载的风格包（zip 或文件夹）拖进首页就装好；别人的剪辑 skill（`SKILL.md`）也收。
 
-## 附送：风格 2 黑底杂志UI
+## 附送：五种剪辑风格
 
-黑底、青柠色、逐字亮起来的衬线字幕，加上一组会动的教学卡片（步骤、安装、打字、清单、留言框、结尾关键字）。跟 AI 说「用风格 2 剪」，它就照 [styles/style-2](styles/style-2/README.md) 做，不用另外装东西。
+装好就有，不用另外下载。跟 AI 讲名字，它就照那一种剪，音效和音乐也会自己放好。
+
+| 风格 | 什么片用 | 跟 AI 说 |
+| --- | --- | --- |
+| [风格 1：精简字幕](styles/clean-talk/README.md) | 对着镜头讲：教学、讲工具、讲观点。最不会出错 | 用风格 1 剪「我的片」 |
+| [风格 2：黑底杂志UI](styles/style-2/README.md) | 对着镜头，一步一步教 | 用风格 2 剪「我的片」 |
+| [风格 3：红底玻璃](styles/red-glass/README.md) | 讲产品、讲成果，像广告。背景要干净 | 用风格 3 剪「我的片」 |
+| [风格 8：蓝色格纹](styles/editorial-grid/README.md) | 不露脸，一段录音加几张图 | 用风格 8 剪「我的录音」 |
+| [风格 9：生活vlog踩点](styles/lifestyle/README.md) | 生活、旅行、健身，不用讲话，出 16:9 横片 | 用风格 9 剪「这个文件夹的片」 |
 
 ## 档案放在哪里
 
@@ -137,7 +145,7 @@ Windows 把 ⌘ 换成 Ctrl。完整的快捷键表：右上角**快捷键**，�
 
 ## 字体、音乐、音效
 
-只附了风格 2 用的几个免费字体（[SIL OFL](styles/style-2/fonts/OFL.txt)）。音乐和音效有一套内建的，打开「音频」就有，可以试听、按加号放进片里，来源和授权在 [sounds/README.md](sounds/README.md)。其他的在「设定」加入你自己的文件夹就会出现在面板里。商用前自己确认授权。
+附了五种风格用的免费字体（SIL OFL，授权放在每个风格的 `fonts` 里）。音乐和音效有一套内建的，打开「音频」就有，可以试听、按加号放进片里，来源和授权在 [sounds/README.md](sounds/README.md)。其他的在「设定」加入你自己的文件夹就会出现在面板里。商用前自己确认授权。
 
 ## 现在做不到的
 
@@ -158,7 +166,7 @@ npm run dev
 
 [MIT](LICENSE)：可以用、改、拿去商用，保留授权声明就好。
 
-风格 2 的字体是 SIL OFL 1.1，见 [fonts/OFL.txt](styles/style-2/fonts/OFL.txt)。
+五种风格的字体是 SIL OFL 1.1，授权在每个风格的 `fonts` 里。示范短片的画面来源写在每个风格的 `CREDITS.md`。
 
 用到的开源项目各有自己的授权：[Electron](https://github.com/electron/electron) 和 [React](https://github.com/facebook/react)（MIT）、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，没有改动）、[MediaPipe](https://github.com/google-ai-edge/mediapipe) 和它的认脸模型（Apache-2.0，美颜用；它会想把使用统计传给 Google，这里挡掉了）、Google 的[人像分割模型](src/engine/selfie_multiclass_256x256.LICENSE) selfie_multiclass（Apache-2.0，没有改动；风格包在 Windows 上抠人用，全在本机做）。ffmpeg 和听写模型由你自己安装，不在这个项目里。
 

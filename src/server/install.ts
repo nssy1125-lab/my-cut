@@ -13,6 +13,9 @@ import { entries, junk, MAX_BYTES, MAX_FILES, safePart, unzip } from './zip'
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
+/** 跟 MY CUT 一起来的，装包不碰它们：换掉就不能自己更新了 */
+const BUILT_IN = ['style-2', 'clean-talk', 'red-glass', 'editorial-grid', 'lifestyle']
+
 export interface Item {
   id: string
   name: string
@@ -147,8 +150,8 @@ export async function install(sources: string[], o: { replace?: boolean | string
           // a style's page names its folder, so that stays; a skill goes by the name it gives itself
           const id = safePart((about?.slug || path.basename(from)).normalize('NFC').replace(/[\\/]/g, ' ').replace(/^\.+/, '')).trim().slice(0, 60) || 'style'
           const name = about?.name ?? /^# +(.+)$/m.exec(await readFile(path.join(from, 'README.md'), 'utf8'))?.[1].trim() ?? id
-          if (id === 'style-2') {
-            out.problems.push('风格 2 MY CUT 本来就有，没有动')
+          if (BUILT_IN.includes(id)) {
+            out.problems.push(`「${name}」MY CUT 本来就有，没有动`)
             continue
           }
           if (taken.has(id.toLowerCase())) {

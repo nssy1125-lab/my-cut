@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -15,6 +15,15 @@ describe('styles', () => {
     expect(styleOf('x', '# 剪辑风格 2：黑底、青柠色\n\n教学短片用的整套风格。\n')?.name).toBe('剪辑风格 2')
     expect(styleOf('x', '# 风格 1：精简口播\n')?.name).toBe('风格 1：精简口播')
     expect(styleOf('x', '没有标题')).toBeUndefined()
+  })
+  it('comes with five styles, each with its page, film and fonts', async () => {
+    const got = await listStyles([path.join(import.meta.dirname, '../../styles')])
+    const own = got.filter((s) => ['clean-talk', 'style-2', 'red-glass', 'editorial-grid', 'lifestyle'].includes(s.id))
+    expect(own.map((s) => /^风格 (\d+)/.exec(s.name)?.[1])).toEqual(['1', '2', '3', '8', '9'])
+    for (const s of own) {
+      expect(s.demo).toBeTruthy()
+      expect(existsSync(path.join(path.dirname(s.page), 'fonts/OFL.txt'))).toBe(true)
+    }
   })
   it('lists only installed ones, his own copy first', async () => {
     const mine = tmp()

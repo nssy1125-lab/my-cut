@@ -203,6 +203,8 @@ export default (p, m, ctx) => {
 
 `mycut look <项目> style-2` 换整套文字样式，`mycut cards` 做步骤卡、清单、输入框、留言框这些会动的卡片。怎么挑、怎么写：[styles/style-2/README.md](styles/style-2/README.md)。
 
+风格 1、3、8、9 也是内建的，在 `styles/clean-talk`、`red-glass`、`editorial-grid`、`lifestyle`，照各自的 README.md 做。
+
 装下载的风格包或别人的剪辑 skill：`mycut add-style <zip 或文件夹…>`（装过不一样的版本，问过主人再加 `--replace`）。别人的 skill 第一次用，照 `mycut queue` / `add-style` 印出来的步骤做：只读不运行，写成 `MYCUT.md`，做不到的讲出来；导出带 `--style`。
 
 ## 复杂的动画

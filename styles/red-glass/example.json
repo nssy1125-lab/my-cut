@@ -1,0 +1,12 @@
+[
+  { "id": "hook", "type": "say", "behind": true, "at": 0, "dur": 3, "lead": "很普通的房间", "lead_at": -0.5, "big": "变摄影棚", "big_at": -0.45 },
+  { "id": "room", "type": "studio", "at": 3, "dur": 2.6, "lead": "一秒变成", "big": "Studio", "big_at": 0.3, "streak": true },
+  { "id": "dim", "type": "tile", "at": 7, "dur": 1.4, "arrow": "down", "text": "灯光调暗", "text_at": 0.3 },
+  { "id": "say", "type": "type", "at": 10, "dur": 2, "lead": "把白墙", "big": "换掉", "text": "换成酒红色的背景", "type_at": 0.3 },
+  { "id": "do", "type": "list", "at": 12, "dur": 3, "title": "AI帮你加", "status": "进行中", "rows": ["灯光", "背景", { "text": "装饰", "at": 1.6 }] },
+  { "id": "deep", "type": "studio", "at": 15, "dur": 2.2, "halo": true, "lead": "背景更有", "big": "层次感", "big_at": 0.6 },
+  { "id": "pic", "type": "glass", "at": 19, "dur": 2, "image": "图1.jpg", "tall": true, "lead": "做出来", "big": "长这样" },
+  { "id": "gold", "type": "gold", "at": 21, "dur": 1.8, "lead": "像在", "big": "棚里拍", "cards": ["灯光", "背景", "装饰"] },
+  { "id": "end", "type": "cta", "at": 24, "dur": 2.6, "keyword": "摄影棚", "sub": "我把步骤发给你" },
+  { "type": "hl", "words": ["摄影棚"] }
+]

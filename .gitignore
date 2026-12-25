@@ -6,5 +6,9 @@ release
 # styles you added yourself stay on your computer
 styles/*
 !styles/style-2
+!styles/clean-talk
+!styles/red-glass
+!styles/editorial-grid
+!styles/lifestyle
 # old copies kept when a style is replaced
 styles-backup/

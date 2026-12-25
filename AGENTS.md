@@ -10,7 +10,7 @@
 2. 用 `mycut` 命令改项目。找不到这个命令，就在这个文件夹用 `node dist/cli.mjs`，后面写的一样。`dist` 也没有，就是还没装，先帮他装（看下面）。
 3. 项目在哪里、叫什么：`mycut list`。他只给了一支影片，就用 `mycut new` 开一个新项目。
 4. 他说「帮我剪」但没说怎么剪，就做这几样，照这个顺序：听写、校对错字、剪掉讲错重来的、去停顿、上字幕。B-roll、大字等他说了再加，用他自己的素材。画面都放好，最后跑 `mycut sound <项目>`：音效和音乐会照画面自己放好，他自己的先用，没有就用 `sounds/` 里内建的。改了画面就再跑一次。用别的风格的 `make.mjs` 剪的，它自己会放，不用再跑。
-   他说「用风格 2」：再读 [styles/style-2/README.md](styles/style-2/README.md)，照里面做。
+   他说「用风格 2」：再读 [styles/style-2/README.md](styles/style-2/README.md)，照里面做。风格 1、3、8、9 也已经在里面，分别读 `styles/` 里的 `clean-talk`、`red-glass`、`editorial-grid`、`lifestyle` 的 README.md。
 5. 剪完用 `mycut snapshot` 看几张图，再跑 `mycut check`。告诉他从几秒剪到几秒、剪掉了哪几句、改了哪些错字、哪里你不确定，请他在 App 里看。
 6. 他说好了才 `mycut export`。
 

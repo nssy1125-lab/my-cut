@@ -1,0 +1,4 @@
+{ "push": false, "clear": ["photo", "end"],
+  "styles": {
+    "caption": { "font": "Noto Sans CJK", "size": 48, "weight": 500, "color": "#F4EFE6", "spacing": 0.02, "line": 1.3, "maxWidth": 740, "stroke": null, "shadow": null, "box": { "color": "rgba(13,13,17,0.92)", "padX": 20, "padY": 8, "radius": 0 }, "hlColor": "#E8501E", "hlScale": 1, "subFont": "DM Mono", "subSize": 28, "subColor": "#F4EFE6", "subGap": 74, "y": 370, "anim": "none" }
+  } }

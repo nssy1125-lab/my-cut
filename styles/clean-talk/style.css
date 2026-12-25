@@ -1,0 +1,39 @@
+/* 风格 1 精简字幕：干净的画面、一行字幕、重点词一个颜色。想换成自己的品牌色，改 --key，再改 look.json 里的 hlColor。 */
+@font-face { font-family: "C Hand"; src: url(fonts/SmileySans-Oblique.otf); }
+@font-face { font-family: "C Latin"; src: url(fonts/Inter.ttf); font-weight: 100 900; }
+:root { --key: #b4e600; }
+.c { position: absolute; inset: 0; color: #fff; text-align: center; white-space: nowrap; font-family: "C Hand", "PingFang SC", "Microsoft YaHei", sans-serif; }
+.c-black { position: absolute; inset: 0; background: #060606; }
+/* 开头的主题 */
+.c-title { position: absolute; left: 0; right: 0; line-height: 1.04; text-shadow: 0 6px 30px rgba(0,0,0,.45); animation: fade .16s both; animation-delay: calc(var(--at) * 1s); }
+.c-title small { display: block; font-size: 64px; line-height: 1.2; }
+.c-title b { font-weight: 400; color: var(--key); display: block; }
+.c-shade { position: absolute; left: 0; right: 0; top: 0; height: 860px; background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.3) 55%, transparent); }
+/* 横图放中间，底下垫同一张的模糊版 */
+.c-back { position: absolute; inset: 0; background: #060606; overflow: hidden; }
+.c-back img { position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; object-fit: cover; filter: blur(34px) brightness(.42); }
+.c-one { position: absolute; inset: 0; animation: c-show .001s both; animation-delay: calc(var(--at) * 1s); }
+.c-one .c-pic { animation: c-push linear both; animation-delay: calc(var(--at) * 1s); }
+.c-pic { position: absolute; overflow: hidden; }
+.c-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@keyframes c-show { from { opacity: 0 } to { opacity: 1 } }
+@keyframes c-push { from { transform: scale(1) } to { transform: scale(1.05) } }
+/* 直的截图，占满画面 */
+.c-shot { position: absolute; inset: 0; overflow: hidden; background: #fff; }
+.c-shot.d { background: #060606; }
+.c-shot > div { position: absolute; left: 0; top: 0; width: 1080px; animation: c-roll linear both; transform-origin: 50% 40%; }
+.c-shot img { display: block; width: 1080px; }
+@keyframes c-roll { 0%, 18% { transform: translateY(0) scale(1) } 100% { transform: translateY(calc(var(--roll) * -1px)) scale(var(--grow, 1.04)) } }
+.c-ring { position: absolute; } .c-ring svg { display: block; overflow: visible; }
+.c-ring path { fill: none; stroke: #e5202b; stroke-width: 11; stroke-linecap: round; stroke-dasharray: 1 2; animation: c-draw .42s cubic-bezier(.5,.1,.3,1) both; animation-delay: calc(var(--at) * 1s); }
+@keyframes c-draw { 0% { stroke-dashoffset: 1; opacity: 0 } 1% { opacity: 1 } 100% { stroke-dashoffset: 0; opacity: 1 } }
+/* 人旁边的贴图 */
+.c-stick { position: absolute; border: 9px solid #fff; box-shadow: 0 16px 40px rgba(0,0,0,.4); animation: c-stick .3s cubic-bezier(.3,1.5,.5,1) both; animation-delay: calc(var(--at) * 1s); }
+.c-stick img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@keyframes c-stick { from { opacity: 0; transform: scale(.6) rotate(calc(var(--tilt) * -1)) } to { opacity: 1; transform: rotate(var(--tilt)) } }
+/* 结尾关键字 */
+.c-cta { position: absolute; left: 0; right: 0; top: 1160px; text-shadow: 4px 4px 7px rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.35); animation: fade .1s both; }
+.c-cta small { display: block; font-size: 60px; line-height: 1.2; }
+.c-cta b { display: block; font-weight: 400; line-height: 1.02; color: var(--key); -webkit-text-stroke: 3px var(--key); paint-order: stroke; animation: c-key .28s cubic-bezier(.3,1.4,.5,1) both; animation-delay: calc(var(--at) * 1s); }
+@keyframes c-key { from { opacity: 0; transform: scale(.7) } to { opacity: 1; transform: none } }
+.c-tag { position: absolute; left: 0; right: 0; top: 300px; font: 500 26px/1 "C Latin", "PingFang SC", "Microsoft YaHei", sans-serif; color: rgba(255,255,255,.75); text-shadow: 0 1px 6px #000; }

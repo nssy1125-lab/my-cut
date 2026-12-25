@@ -272,7 +272,7 @@ async function guide({ topic }: Args) {
     const ours = more.filter((x) => !x.other)
     const theirs = more.filter((x) => x.other)
     return [
-      '风格 2：本来就有，看 guide 的 style-2。',
+      '风格 1、2、3、8、9 都是本来就有的。风格 2 看 guide 的 style-2。',
       ...ours.map((x) => `${x.name}：先读 ${x.page}`),
       ours.length ? '这些照它自己的 README 做，里面的命令用你的终端机工具跑。第一次用，先做「给 AI：第一次」那一段。你没有终端机工具，就告诉他要在 Claude Code 或 Codex 里做。' : '',
       ...theirs.map((x) => `\n${x.name}（别人的风格）：\n${otherNote(path.dirname(x.page))}`),

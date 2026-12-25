@@ -1,0 +1,44 @@
+/* 蓝色格纹：米色纸、宝蓝、墨黑，虚线格子，很高的大字。想换颜色，改最上面三个。 */
+@font-face { font-family: "E Tall"; src: url(fonts/Anton-Regular.ttf); }
+@font-face { font-family: "E Mono"; src: url(fonts/DMMono-Regular.ttf); }
+@font-face { font-family: "E Italic"; src: url(fonts/InstrumentSerif-Italic.ttf); }
+@font-face { font-family: "E Black"; src: url(fonts/NotoSansCJKsc-Black.otf); }
+@font-face { font-family: "E Text"; src: url(fonts/NotoSansCJKsc-Medium.otf); }
+@font-face { font-family: "E Serif"; src: url(fonts/NotoSerifCJKsc-SemiBold.otf); }
+:root { --cream: #eae2d8; --blue: #002ca8; --black: #0d0d11; --hot: #e8501e; }
+.e { position: absolute; inset: 0; overflow: hidden; text-align: left; white-space: nowrap; background: var(--cream); color: #17359a; --line: rgba(23,53,154,.42); }
+.e-blue { background: var(--blue); color: #d5daf0; --line: rgba(213,218,240,.4); }
+.e-black { background: var(--black); color: #e8e1d4; --line: rgba(232,225,212,.3); }
+.e-tex { position: absolute; inset: 0; width: 1080px; height: 1920px; opacity: .22; mix-blend-mode: multiply; } .e-blue .e-tex, .e-black .e-tex { mix-blend-mode: screen; opacity: .07; }
+.e-h, .e-v { position: absolute; } .e-h { left: 0; right: 0; height: 2px; background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 10px 18px); } .e-v { top: 0; bottom: 0; width: 2px; background: repeating-linear-gradient(0deg, var(--line) 0 10px, transparent 10px 18px); }
+.e-dot { position: absolute; width: 10px; height: 10px; margin: -4px; background: currentColor; opacity: .75; }
+.e-label { position: absolute; left: 110px; font: 34px/1.35 "E Mono", "E Text", "PingFang SC", "Microsoft YaHei", monospace; letter-spacing: .08em; }
+.e-label u, .e-note u { text-decoration: none; animation: fade .001s both; animation-delay: calc(var(--at) * 1s); }
+.e-note { position: absolute; left: 110px; font: 30px/1.5 "E Mono", "E Text", "PingFang SC", "Microsoft YaHei", monospace; letter-spacing: .06em; }
+.e-big { position: absolute; left: 110px; font-family: "E Tall", "E Black", "PingFang SC", "Microsoft YaHei", sans-serif; line-height: 1.18; letter-spacing: -.01em; animation: fade .001s both; animation-delay: calc(var(--at) * 1s); }
+
+.e-card { position: absolute; left: 110px; top: 610px; width: 860px; height: 580px; overflow: hidden; background: #000; animation: e-card .26s cubic-bezier(.2,.9,.2,1) both; animation-delay: calc(var(--at, 0) * 1s); }
+@keyframes e-card { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0) } }
+.e-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.e-move { animation: e-move linear both; } @keyframes e-move { from { transform: scale(1.02) } to { transform: scale(1.12) } }
+.e-swap { animation: e-swap .001s steps(1) both; animation-delay: calc(var(--at) * 1s); } @keyframes e-swap { from { opacity: 0 } to { opacity: 1 } }
+/* 一条一条错开 */
+.e-slice { position: absolute; top: 0; bottom: 0; overflow: hidden; } .e-slice div { position: absolute; top: 0; width: 860px; height: 100%; animation: e-slice 1.6s steps(1) infinite; } .e-slice img { filter: grayscale(1) contrast(1.15); }
+@keyframes e-slice { 0% { transform: scale(1.18) } 20% { transform: translateX(var(--s)) scale(1.18) } 40% { transform: translateX(calc(var(--s) * -.7)) scale(1.24) } 60% { transform: translateX(calc(var(--s) * .4)) scale(1.18) } 80% { transform: scale(1.28) } }
+/* 印刷网点 */
+.e-half { filter: contrast(9); background: #fff; } .e-half img { filter: grayscale(1) blur(2px) brightness(1.08) contrast(.8); } .e-half:after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, #000 0, #fff 78%) 0 0 / 15px 15px; mix-blend-mode: hard-light; opacity: .62; }
+.e-ink { position: absolute; left: 110px; top: 610px; width: 860px; height: 580px; background: currentColor; mix-blend-mode: screen; }
+/* 双色 */
+.e-duo { background: var(--blue); } .e-duo img { filter: grayscale(1) contrast(1.25); mix-blend-mode: luminosity; opacity: .95; } .e-duo:after { content: ""; position: absolute; inset: 0; background: var(--blue); mix-blend-mode: color; }
+.e-full { position: absolute; inset: 0; overflow: hidden; background: #000; } .e-full img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.e-shade { position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.1) 40%, rgba(0,0,0,.62) 66%, rgba(0,0,0,.4)); }
+.e-quote { position: absolute; left: 220px; right: 220px; white-space: normal; text-align: center; color: #fff; font-family: "E Italic", "E Serif", "Songti SC", serif; line-height: 1.32; transform: skewX(-7deg); text-shadow: 0 4px 24px rgba(0,0,0,.5); }
+.e-quote u { text-decoration: none; animation: fade .22s both; animation-delay: calc(var(--at) * 1s); }
+.e-neg { position: absolute; inset: 0; background: #fff; mix-blend-mode: difference; animation: e-neg .1s steps(1) both; animation-delay: calc(var(--at, 0) * 1s); } @keyframes e-neg { 0% { opacity: 1 } 100% { opacity: 0 } }
+/* 巨大的数字：后面实心，前面空心 */
+.e-giant { position: absolute; left: 0; right: 0; text-align: center; font-family: "E Tall", "E Black", sans-serif; line-height: 1.18; } .e-giant.o { color: transparent; -webkit-text-stroke: 4px #fff; }
+.e-bar { position: absolute; left: 110px; height: 150px; background: currentColor; transform-origin: left; animation: e-grow .55s cubic-bezier(.2,.9,.2,1) both; animation-delay: calc(var(--at) * 1s); } @keyframes e-grow { from { transform: scaleX(0) } to { transform: none } }
+.e-hot { color: var(--hot); }
+.e-row { position: absolute; left: 110px; right: 110px; height: 116px; border-top: 2px dashed var(--line); display: flex; align-items: center; gap: 34px; font-family: "E Latin", "E Text", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 600; animation: fade .001s both; animation-delay: calc(var(--at) * 1s); } .e-row b { font: 400 66px/1 "E Tall"; min-width: 70px; }
+.e-orange { filter: grayscale(1) contrast(1.2); } .e-tone { position: absolute; inset: 0; background: var(--hot); mix-blend-mode: multiply; } .e-tone2 { position: absolute; inset: 0; background: #3a0d00; mix-blend-mode: lighten; }
+.e-px i { position: absolute; width: 120px; height: 120px; background: var(--cream); animation: fade .001s both; animation-delay: calc(var(--at) * 1s); }

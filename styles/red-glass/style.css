@@ -1,0 +1,105 @@
+/* 风格 3 红底玻璃：酒红摄影棚、两层磨砂玻璃、霓虹光带、金色暖场。所有东西都是先蒙、后清。
+   想换成自己的品牌色：改 --a（最亮）、--b（主色）、--c（暗）、--d（最暗）。 */
+@font-face { font-family: "R Latin"; src: url(fonts/Inter.ttf); font-weight: 100 900; }
+@font-face { font-family: "R Black"; src: url(fonts/NotoSansCJKsc-Black.otf); }
+@font-face { font-family: "R Text"; src: url(fonts/NotoSansCJKsc-Medium.otf); }
+@font-face { font-family: "R Light"; src: url(fonts/NotoSansCJKsc-Light.otf); }
+:root { --a: #cf3f4c; --b: #a11f2f; --c: #560c18; --d: #1d0307; --line: rgba(255,176,196,.6); --neon: #d0101f; --ok: #17cfc2; --hot: #f58a22; }
+.r { position: absolute; inset: 0; overflow: hidden; color: #fff; text-align: center; white-space: nowrap; font-family: "R Latin", "R Light", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 300; }
+.r * { box-sizing: border-box; }
+.r-out, .r-in, .r-cam { position: absolute; inset: 0; transform-origin: 50% 42%; }
+.r-cam { transform-origin: 50% 300px; } /* 从大字的高度推近，字才不会跑出上面 */
+/* 进来的时候蒙的，慢慢清；离开的时候加速冲出去 */
+.r-in { animation: r-in .46s cubic-bezier(.16,1,.3,1) both; }
+@keyframes r-in { 0% { filter: blur(26px); transform: scale(1.14) translateY(36px) } 55% { filter: blur(3px) } 100% { filter: blur(0); transform: none } }
+.r-out { animation: r-out .2s cubic-bezier(.6,0,.9,.4) forwards; }
+@keyframes r-out { from { filter: blur(0); transform: none } to { filter: blur(36px); transform: scale(1.17) translateY(-40px) } }
+.r-cam { animation: r-cam 4s linear both; }
+@keyframes r-cam { from { transform: scale(1) } to { transform: scale(1.07) } }
+
+/* 字：引导字细，大字很粗，两行贴在一起，都有一点光晕 */
+.r-type { position: absolute; left: 0; right: 0; }
+.r-type.up { animation: r-up 3s linear both; }
+@keyframes r-up { from { transform: translateY(22px) } }
+.r-lead { line-height: 1.12; letter-spacing: .02em; text-shadow: 0 0 18px rgba(255,255,255,.4); }
+.r-big { font-family: "R Latin", "R Black", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 800; line-height: 1.06; letter-spacing: -.012em; text-shadow: 0 0 28px rgba(255,255,255,.42), 0 0 3px rgba(255,255,255,.45); }
+.r-big.hot { color: var(--hot); text-shadow: 0 0 24px rgba(255,150,40,.6); }
+.r-w { display: inline-block; animation: r-w .52s cubic-bezier(.16,.84,.3,1) both; animation-delay: calc(var(--at) * 1s); }
+@keyframes r-w { 0% { opacity: 0; filter: blur(var(--haze, 24px)); transform: translateY(16px) scale(1.06) } 40% { opacity: 1 } 100% { opacity: 1; filter: blur(0); transform: none } }
+.r-big .r-w { --haze: 42px; }
+
+/* 酒红摄影棚 */
+.r-room { position: absolute; inset: -60px; background: radial-gradient(46% 34% at 62% 60%, var(--a), rgba(0,0,0,0) 100%), radial-gradient(80% 62% at 50% 50%, var(--b) 0%, var(--c) 62%, var(--d) 100%); }
+.r-room:after { content: ""; position: absolute; inset: 0; opacity: .34; mix-blend-mode: soft-light; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.012 .02' numOctaves='5' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='600' height='600' filter='url(%23n)'/%3E%3C/svg%3E"); background-size: 1200px 1200px; }
+.r-top { position: absolute; left: 0; right: 0; top: 0; height: 1000px; background: linear-gradient(rgba(74,8,20,.86), rgba(74,8,20,.5) 55%, rgba(74,8,20,0)); animation: fade .25s both; }
+
+/* 人在棚里：对比强一点，下面压暗，才像站在同一个地方 */
+.r-him { filter: contrast(1.16) saturate(1.06) brightness(.95) drop-shadow(0 0 26px rgba(40,0,8,.45)); }
+.r-floor { position: absolute; left: -60px; right: -60px; bottom: -60px; height: 700px; background: linear-gradient(transparent, rgba(40,3,10,.62)); }
+
+.r-low { position: absolute; left: 0; right: 0; bottom: 0; height: 1200px; background: linear-gradient(transparent, rgba(74,8,20,.78) 38%, rgba(74,8,20,.9)); animation: fade .25s both; }
+
+/* 站在人后面的玻璃卡，两层 */
+.r-card { position: absolute; left: 222px; width: 636px; height: 1080px; border-radius: 116px; animation: r-w .6s cubic-bezier(.16,1,.3,1) both; }
+.r-card:before { content: ""; position: absolute; inset: -20px; border-radius: 134px; background: rgba(190,56,92,.30); filter: blur(20px); }
+.r-card i { position: absolute; inset: 0; border-radius: 116px; background: radial-gradient(36% 22% at 90% 28%, rgba(255,255,255,.34), rgba(255,255,255,0)), linear-gradient(180deg, rgba(196,58,96,.9), rgba(170,42,78,.74) 40%, rgba(130,28,58,.3) 80%, rgba(118,22,52,0)); box-shadow: inset 0 2px 1px rgba(255,255,255,.34), inset 2px 0 1px rgba(255,255,255,.1), inset -2px 0 1px rgba(255,255,255,.08); -webkit-mask-image: linear-gradient(#000 55%, transparent); }
+.r-notch { position: absolute; left: 481px; width: 118px; height: 38px; border-radius: 20px; background: #fff; box-shadow: 0 0 22px rgba(255,255,255,.8); filter: blur(.6px); animation: r-w .5s .1s both; }
+.r-halo { position: absolute; left: 150px; width: 780px; height: 780px; border-radius: 50%; border: 44px solid rgba(255,196,214,.17); background: radial-gradient(closest-side, rgba(200,64,100,.26), rgba(190,60,96,.08) 70%, transparent); filter: blur(1.5px); box-shadow: 0 0 50px rgba(220,90,130,.24); animation: r-halo .7s cubic-bezier(.16,1,.3,1) both; }
+@keyframes r-halo { from { opacity: 0; transform: scale(1.35); filter: blur(30px) } to { opacity: 1; transform: none; filter: blur(1.5px) } }
+.r-pill { position: absolute; width: 176px; height: 76px; border-radius: 40px; border: 3px solid var(--line); background: rgba(150,30,66,.3); animation: r-left .6s .06s cubic-bezier(.16,1,.3,1) both; }
+.r-pill svg { position: absolute; right: 18px; top: 16px; width: 38px; height: 38px; }
+@keyframes r-left { from { transform: translateX(-300px); filter: blur(26px); opacity: 0 } to { transform: none; filter: blur(0); opacity: 1 } }
+.r-badge { position: absolute; width: 150px; height: 150px; border-radius: 36px; background: linear-gradient(150deg, rgba(92,16,36,.96), rgba(48,4,14,.96)); border: 2.5px solid var(--line); box-shadow: 0 20px 44px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.14); animation: r-right .6s .06s cubic-bezier(.16,1,.3,1) both; --tilt: 9deg; transform: rotate(var(--tilt)); }
+.r-badge svg { position: absolute; right: 20px; bottom: 20px; width: 46px; height: 46px; }
+@keyframes r-right { from { transform: translateX(300px) rotate(28deg); filter: blur(26px); opacity: 0 } to { transform: rotate(var(--tilt)); filter: blur(0); opacity: 1 } }
+.r-streak { position: absolute; inset: 0; width: 1080px; height: 1920px; overflow: visible; }
+.r-streak path { fill: none; stroke: #fff; stroke-width: 24; stroke-linecap: round; stroke-dasharray: 240 6000; stroke-dashoffset: 260; filter: drop-shadow(0 0 14px rgba(255,255,255,.9)); animation: r-streak .78s cubic-bezier(.4,0,.8,.5) both; animation-delay: calc(var(--at) * 1s); }
+@keyframes r-streak { from { stroke-dashoffset: 260 } to { stroke-dashoffset: -3100 } }
+
+/* 黑底＋霓虹光带＋玻璃 */
+.r-black { position: absolute; inset: 0; background: radial-gradient(55% 32% at 54% 58%, var(--glow, rgba(90,10,26,.6)), transparent), #000; }
+.r-band { position: absolute; inset: 0; width: 1080px; height: 1920px; filter: blur(20px); }
+.r-band path { fill: none; stroke: var(--neon); stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: r-draw .75s cubic-bezier(.16,1,.3,1) both; }
+@keyframes r-draw { to { stroke-dashoffset: 0 } }
+.r-glass { position: absolute; border: 3px solid rgba(255,190,206,.26); background: linear-gradient(145deg, rgba(60,20,30,.5), rgba(10,3,6,.72)); backdrop-filter: blur(36px) saturate(1.3); box-shadow: inset 0 2px 1px rgba(255,255,255,.16), inset 0 0 70px rgba(255,255,255,.035), 0 34px 90px rgba(0,0,0,.5); }
+.r-edge { position: absolute; border: 2px solid rgba(255,200,212,.18); background: rgba(255,255,255,.025); }
+.r-teal .r-glass { border-color: rgba(172,255,246,.26); background: linear-gradient(145deg, rgba(16,46,46,.52), rgba(2,10,10,.74)); }
+.r-teal .r-edge { border-color: rgba(190,255,248,.18); }
+.r-teal { --neon: #12c7bc; --glow: rgba(0,84,78,.55); }
+.r-arrow { position: absolute; left: 50%; width: 270px; height: 270px; margin-left: -135px; filter: drop-shadow(0 0 9px rgba(255,255,255,.4)); animation: r-arrow .6s .1s cubic-bezier(.16,1,.3,1) both; }
+@keyframes r-arrow { 0% { opacity: 0; transform: rotate(var(--from)); filter: blur(24px) } 100% { opacity: 1; transform: rotate(var(--to)); filter: drop-shadow(0 0 9px rgba(255,255,255,.4)) } }
+.r-pic { position: absolute; overflow: hidden; }
+.r-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* 清单 */
+.r-head { position: absolute; left: 54px; right: 50px; top: 42px; height: 60px; display: flex; align-items: center; justify-content: space-between; font-size: 40px; letter-spacing: .03em; text-shadow: 0 0 16px rgba(255,255,255,.35); }
+.r-head em { font-style: normal; font-size: 32px; display: flex; align-items: center; gap: 14px; }
+.r-head em:before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 16px var(--ok); }
+.r-row { position: absolute; left: 38px; right: 38px; height: 112px; border-radius: 30px; background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.14); display: flex; align-items: center; justify-content: space-between; padding: 0 28px 0 40px; font-family: "R Latin", "R Text", sans-serif; font-weight: 500; letter-spacing: .02em; animation: r-w .42s cubic-bezier(.16,1,.3,1) both; animation-delay: calc(var(--at) * 1s); }
+.r-tick { flex: none; width: 58px; height: 58px; border-radius: 50%; border: 3px solid rgba(255,255,255,.34); position: relative; }
+.r-tick i { position: absolute; inset: -3px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 24px var(--ok); animation: pop .3s cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--done) * 1s); }
+.r-tick svg { position: absolute; inset: 11px; width: 36px; height: 36px; }
+.r-red { --ok: #ff4d6a; }
+
+/* 金色 */
+.r-gold { position: absolute; inset: 0; background: linear-gradient(180deg, #6a4e26 0%, #9c7a48 26%, #b88f59 58%, #c79d66 100%); }
+.r-gold:after { content: ""; position: absolute; left: -60px; top: -470px; width: 960px; height: 960px; border-radius: 50%; background: radial-gradient(closest-side, rgba(30,20,6,.95), rgba(44,28,10,.66) 55%, rgba(52,34,12,0)); filter: blur(46px); }
+.r-milk { position: absolute; inset: 0; background: #fff3dc; animation: r-milk .65s cubic-bezier(.2,.6,.3,1) both; }
+@keyframes r-milk { from { opacity: .7 } to { opacity: 0 } }
+.r-dish { position: absolute; width: 720px; height: 720px; left: 180px; }
+.r-dish i { position: absolute; border-radius: 50%; }
+.r-dish i:nth-child(1) { inset: 0; border: 42px solid rgba(246,228,194,.52); filter: blur(1.4px); box-shadow: 0 0 34px rgba(255,238,205,.3), 0 36px 70px rgba(60,36,10,.26); }
+.r-dish i:nth-child(2) { inset: 42px; background: radial-gradient(closest-side, rgba(112,84,44,.42), rgba(150,114,64,.26) 78%, rgba(236,214,176,.3)); }
+.r-dish i:nth-child(3) { inset: 60px; border: 3px solid rgba(86,60,24,.34); filter: blur(.8px); }
+.r-dish img { position: absolute; left: 106px; top: 106px; width: 508px; height: 508px; filter: brightness(1.2) saturate(1.15); animation: r-spin 6s linear both; }
+@keyframes r-spin { from { transform: rotate(-8deg) } to { transform: rotate(50deg) } }
+.r-chip { position: absolute; height: 150px; border-radius: 28px; background: linear-gradient(170deg, rgba(255,247,230,.72), rgba(250,233,202,.56)); border: 2px solid rgba(255,255,255,.76); box-shadow: 0 0 0 13px rgba(255,247,230,.12), 0 0 36px rgba(255,240,208,.36), 0 18px 40px rgba(70,40,10,.16), inset 0 1px 0 rgba(255,255,255,.8); color: #5c4832; font-family: "R Latin", "R Text", sans-serif; font-weight: 500; display: flex; align-items: center; justify-content: center; animation: r-w .5s cubic-bezier(.16,1,.3,1) both; animation-delay: calc(var(--at) * 1s); }
+.r-gold ~ .r-out .r-lead { text-shadow: 0 0 18px rgba(255,255,255,.38), 0 2px 14px rgba(60,34,6,.35); }
+
+/* 输入框 */
+.r-bar { position: absolute; border-radius: 74px; padding: 38px 150px 42px 56px; text-align: left; white-space: normal; font-family: "R Latin", "R Text", sans-serif; font-weight: 500; font-size: 54px; line-height: 1.32; }
+.r-bar u { text-decoration: none; animation: fade .001s both; animation-delay: calc(var(--at) * 1s); }
+.r-send { position: absolute; right: 32px; bottom: 32px; width: 84px; height: 84px; border-radius: 50%; background: #fff; color: var(--b); font-size: 48px; line-height: 80px; text-align: center; animation: r-send .4s both; animation-delay: calc(var(--at) * 1s); }
+@keyframes r-send { 0%, 100% { transform: none } 40% { transform: scale(.78) } }
+.r-flash { position: absolute; inset: 0; background: #fff3f0; animation: r-flash .18s linear both; }
+@keyframes r-flash { 0% { opacity: .95 } 45% { opacity: .6 } 100% { opacity: 0 } }

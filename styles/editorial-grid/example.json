@@ -1,0 +1,13 @@
+[
+  {"id": "a", "type": "page", "at": 0, "dur": 2, "label": "一条片的成本", "big": "3 HOURS", "image": "图1.jpg", "note": "还没算配乐"},
+  {"id": "b", "type": "page", "ground": "blue", "at": 2, "dur": 2, "label": "现在交给AI", "big": "10 MIN", "image": "图3.jpg", "effect": "duo", "note": "剪停顿、上字幕"},
+  {"id": "c", "type": "page", "ground": "black", "at": 4, "dur": 2, "label": "它同时在做", "big": ["CUT", "CAPTION"], "image": "图4.jpg", "effect": "slices"},
+  {"id": "d", "type": "page", "at": 6, "dur": 2, "label": "网点", "big": "PRINT", "image": "图1.jpg", "effect": "halftone"},
+  {"id": "e", "type": "photo", "at": 8, "dur": 2, "image": "图2.jpg", "text": "时间才是最贵的"},
+  {"id": "f", "type": "giant", "at": 10, "dur": 2, "label": "一个月省下", "text": "60H", "image": "图3.jpg", "note": "大概两个工作周"},
+  {"id": "g", "type": "compare", "at": 12, "dur": 2.6, "label": "一条片要多久", "big": "TIME", "rows": [{"name": "自己剪", "value": 180, "show": "180"}, {"name": "叫AI剪", "value": 10, "show": "10", "hot": true}], "note": "单位：分钟"},
+  {"id": "h", "type": "list", "at": 14.6, "dur": 2.4, "label": "三件事", "big": "STEPS", "rows": ["把片拖进去", "跟AI说用哪个风格", "看一遍再导出"]},
+  {"id": "i", "type": "end", "at": 17, "dur": 2.4, "label": "所以", "big": "START", "image": "图1.jpg", "text": "今天就剪第一条"},
+  {"id": "j", "type": "cta", "at": 19.4, "dur": 2.4, "keyword": "剪片", "sub": "我把步骤发给你"},
+  {"id": "k", "type": "page", "at": 21.8, "dur": 2, "label": "只有大字的时候", "big": "没有图"}
+]

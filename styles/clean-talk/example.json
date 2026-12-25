@@ -1,0 +1,11 @@
+[
+  { "id": "topic", "type": "title", "at": 0, "dur": 3, "lead": "用手机", "big": "拍出电影感" },
+  { "id": "b1", "type": "clip", "at": 4.2, "dur": 1.8, "file": "示范1.mp4", "in": 2 },
+  { "id": "c1", "type": "card", "at": 6, "dur": 1.6, "images": ["图1.jpg", { "file": "图2.jpg", "at": 0.8 }], "tag": "示范图" },
+  { "id": "s1", "type": "shot", "at": 9.4, "dur": 2.2, "image": "截图.png", "ring": { "x": 0.1, "y": 0.4, "w": 0.8, "h": 0.1, "at": 0.7 } },
+  { "id": "p1", "type": "pics", "at": 13, "dur": 1.8, "images": ["图1.jpg", { "file": "图2.jpg", "at": 0.6 }] },
+  { "id": "b2", "type": "clip", "at": 16.2, "dur": 2, "file": "示范2.mp4" },
+  { "id": "end", "type": "cta", "at": 20, "dur": 2.4, "lead": "留言", "keyword": "电影感" },
+  { "type": "hl", "words": ["电影感", "一个设定"] },
+  { "type": "en", "lines": [[0, "Make it look like a movie"], [3, "Just change one setting"]] }
+]

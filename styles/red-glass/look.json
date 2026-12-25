@@ -1,0 +1,5 @@
+{ "push": true, "full": true, "clear": ["say"],
+  "styles": {
+    "caption": { "font": "Noto Sans CJK", "size": 54, "weight": 500, "color": "#FFFFFF", "spacing": 0.01, "line": 1.3, "maxWidth": 700, "stroke": null, "shadow": { "color": "rgba(60,0,12,0.85)", "blur": 14, "x": 0, "y": 2 }, "box": null, "hlColor": "#FF9DB2", "hlScale": 1, "subFont": "Inter", "subSize": 30, "subColor": "#FFFFFF", "subGap": 70, "y": 370, "anim": "none" },
+    "title": { "font": "Noto Sans CJK", "size": 180, "weight": 900, "color": "#FFFFFF", "spacing": -0.01, "line": 1.05, "maxWidth": 880, "stroke": null, "shadow": { "color": "rgba(255,255,255,0.42)", "blur": 26, "x": 0, "y": 0 }, "box": null, "hlColor": "#F58A22", "hlScale": 1, "subFont": "Noto Sans CJK", "subSize": 60, "subColor": "#FFFFFF", "subGap": 140, "y": -520, "anim": "fade" }
+  } }

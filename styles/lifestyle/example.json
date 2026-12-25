@@ -1,0 +1,42 @@
+{
+  "look": "street",
+  "song": "歌名的一部分",
+  "shots": [
+    {"file": "clips/a1.mp4", "in": 0.5, "beats": 1, "tin": "cut"},
+    {"file": "clips/a2.mp4", "in": 12, "beats": 1, "tin": "grid", "z": 1.2},
+    {"file": "clips/a3.mp4", "in": 6, "beats": 1, "tin": "grid"},
+    {"file": "clips/a4.mp4", "in": 12, "beats": 1, "tin": "grid", "z": 1.15},
+    {"file": "clips/a5.mp4", "in": 5.6, "beats": 2, "tin": "flick", "z": 1.05, "cy": 0.45},
+    {"file": "clips/a6.mp4", "in": 9.2, "beats": 1.5, "tin": "cut", "z": 1.1},
+    {"file": "clips/a7.mp4", "in": 1.3, "beats": 1.5, "tin": "sil"},
+    {"file": "clips/a8.mp4", "in": 0.2, "beats": 1, "tin": "whip"},
+    {"file": "clips/a9.mp4", "in": 1.3, "beats": 1, "tin": "cut", "nosil": true},
+    {"file": "clips/a10.mp4", "in": 0.7, "beats": 1, "tin": "grid", "nosil": true},
+    {"file": "clips/a11.mp4", "in": 15, "beats": 1, "tin": "sil"},
+    {"file": "clips/a12.mp4", "in": 3, "beats": 1, "tin": "grid", "nosil": true},
+    {"file": "clips/a13.mp4", "in": 7.2, "beats": 1, "tin": "grid"},
+    {"file": "clips/a14.mp4", "in": 3, "beats": 0.5, "tin": "whip"},
+    {"file": "clips/a15.mp4", "in": 2, "beats": 0.5, "tin": "cut"},
+    {"file": "clips/a16.mp4", "in": 8.2, "beats": 0.5, "tin": "cut"},
+    {"file": "clips/a17.mp4", "in": 12.4, "beats": 0.5, "tin": "cut"},
+    {"file": "clips/a18.mp4", "in": 10.4, "beats": 0.5, "tin": "cut"},
+    {"file": "clips/a19.mp4", "in": 4.2, "beats": 0.5, "tin": "cut"},
+    {"file": "clips/a20.mp4", "in": 8.9, "beats": 1, "tin": "sil"},
+    {"file": "clips/a18.mp4", "in": 15.6, "beats": 2, "tin": "grid"},
+    {"file": "clips/a1.mp4", "in": 2.6, "beats": 1.5, "tin": "cut"},
+    {"file": "clips/a21.mp4", "in": 11, "beats": 1, "tin": "whip", "z": 1.2},
+    {"file": "clips/a5.mp4", "in": 9.6, "beats": 1, "tin": "grid", "z": 1.1},
+    {"file": "clips/a2.mp4", "in": 16, "beats": 0.5, "tin": "cut", "z": 1.5},
+    {"file": "clips/a5.mp4", "in": 14, "beats": 2, "tin": "sil", "z": 1.1},
+    {"file": "clips/a22.mp4", "in": 4, "beats": 1, "tin": "grid", "z": 1.15},
+    {"file": "clips/a18.mp4", "in": 17.4, "beats": 3, "tin": "grid", "z": 1.12, "cy": 0.45}
+  ],
+  "words": [
+    {"text": "SUNDAY", "at": 4.15, "beats": 2.8},
+    {"text": ["出", "发"], "at": 19.25, "beats": 2.7, "y": 0.76, "height": 370}
+  ],
+  "titles": [
+    {"small": "今天", "big": "不上班", "at": 0, "beats": 4},
+    {"small": "再来", "big": "一杯", "at": 10, "beats": 4}
+  ]
+}
